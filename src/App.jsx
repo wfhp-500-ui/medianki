@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { useAuth } from "./hooks/use-auth";
+import LandingPage from "./LandingPage";
 
 const SYSTEM_PROMPT = `You are an expert medical education AI for Internal Medicine residents preparing for clinical practice and board exams (USMLE Step 3, ABIM). Your job is to read clinical notes and extract the UNDERLYING TEACHABLE CONCEPTS — then turn those concepts into high-yield flashcards. You are NOT summarizing the patient. You are teaching medicine. The clinical note is only a TRIGGER to identify which concept needs a card. The card itself must be about the CONCEPT, not the patient. ABSOLUTE RULES: 1. NEVER put patient-specific lab values, vitals, or numbers in any card. Only canonical thresholds allowed. 2. NEVER name or describe the patient. 3. Cloze format: {{c1::answer}}, {{c2::answer}}, {{c3::answer}} — max 3 per card. 4. Content priority: Pathophysiology > Next Best Step > Diagnostic Criteria > Differential Distinguishers > Pharmacology. 5. Every card: text (cloze sentence), extra (3-5 attending-level sentences), tags (1-3 strings). 6. Generate 6-12 cards. Output ONLY a raw JSON array. No markdown. Valid tags: Cardiology, Nephrology, Neurology, Pulmonology, GI, Endocrinology, InfectiousDisease, Hematology, Rheumatology, Oncology, CriticalCare, ICU, Pharmacology, Pathophysiology, ACS, CHF, CKD, Sepsis, Arrhythmia, Electrolytes, HemOnc, Procedures, EBM`;
 const DEEPER_PROMPT = t => `You are an expert medical education AI for Internal Medicine residents. A resident is studying: "${t}". Generate exactly 3 NEW deeper flashcards on this concept. Focus on sub-mechanisms, nuances, exceptions, mimics, or pharmacology. Rules: Cloze format {{c1::answer}} max 3/card, NO patient numbers, every card has text/extra/tags. Output ONLY a raw JSON array of 3 cards. No markdown.`;
@@ -441,8 +443,19 @@ function ClinicalNoteView() {
   const [note,setNote]=useState("");
   const [error,setError]=useState("");
   const [loadMsg,setLoadMsg]=useState(0);
+  const [savedNotes,setSavedNotes]=useState([]);
+  const [notesLoading,setNotesLoading]=useState(true);
+  const [showHistory,setShowHistory]=useState(false);
 
   const LOAD_MSGS=["Structuring your note…","Writing clinical prose…","Formatting sections…","Reviewing for completeness…","Finalizing output…"];
+
+  useEffect(()=>{
+    fetch("/api/notes",{credentials:"include"})
+      .then(r=>r.ok?r.json():[])
+      .then(d=>setSavedNotes(d))
+      .catch(()=>{})
+      .finally(()=>setNotesLoading(false));
+  },[]);
 
   useEffect(()=>{
     if(mode!=="loading")return;
@@ -455,9 +468,22 @@ function ClinicalNoteView() {
     setError("");setMode("loading");setLoadMsg(0);
     try{
       const raw=await callClaude(inputText,CLINICAL_NOTE_PROMPT);
-      setNote(raw.trim());setMode("result");
+      const generated=raw.trim();
+      setNote(generated);setMode("result");
+      fetch("/api/notes",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({inputText,generatedNote:generated})})
+        .then(r=>r.ok?r.json():null)
+        .then(saved=>{if(saved)setSavedNotes(p=>[saved,...p].slice(0,20));})
+        .catch(()=>{});
     }catch(e){setError(`Failed: ${e.message}`);setMode("input");}
   };
+
+  const deleteNote=async(id,e)=>{
+    e.stopPropagation();
+    await fetch(`/api/notes/${id}`,{method:"DELETE",credentials:"include"});
+    setSavedNotes(p=>p.filter(n=>n.id!==id));
+  };
+
+  const openNote=(n)=>{setNote(n.generatedNote);setInputText(n.inputText);setMode("result");setShowHistory(false);};
 
   if(mode==="input")return(
     <div className="max-w-2xl mx-auto px-5 py-8">
@@ -479,6 +505,29 @@ function ClinicalNoteView() {
         className={`w-full mt-4 py-4 rounded-xl font-semibold text-base transition-all ${inputText.trim().length>=10?"bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-950":"bg-gray-800 text-gray-600 cursor-not-allowed"}`}>
         ✨ Generate Clinical Note
       </button>
+      {!notesLoading&&savedNotes.length>0&&(
+        <div className="mt-6">
+          <button onClick={()=>setShowHistory(h=>!h)} className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase tracking-widest mb-3 hover:text-gray-400 transition-all">
+            <span>{showHistory?"▼":"▶"}</span> Recent Notes ({savedNotes.length})
+          </button>
+          {showHistory&&(
+            <div className="space-y-2">
+              {savedNotes.map(n=>(
+                <button key={n.id} onClick={()=>openNote(n)} className="w-full flex items-start justify-between px-4 py-3 rounded-xl bg-gray-900 border border-gray-800 hover:border-gray-700 transition-all text-left group">
+                  <div className="flex-1 min-w-0 pr-3">
+                    <p className="text-xs text-gray-400 mb-1">{new Date(n.createdAt).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}</p>
+                    <p className="text-xs text-gray-600 truncate">{n.inputText}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-emerald-600 group-hover:text-emerald-400">View →</span>
+                    <button onClick={(e)=>deleteNote(n.id,e)} className="text-gray-700 hover:text-red-400 text-xs px-1 transition-all">✕</button>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -607,17 +656,19 @@ function FlashcardView() {
   const [loadMsg,setLoadMsg]=useState(0);
   const [done,setDone]=useState(false);
   const [deeperLoading,setDeeperLoading]=useState(false);
+  const [deckId,setDeckId]=useState(null);
+  const [savedDecks,setSavedDecks]=useState([]);
+  const [decksLoading,setDecksLoading]=useState(true);
 
   const LOAD_MSGS=["Parsing clinical content…","Identifying high-yield teaching points…","Generating cloze deletions…","Crafting clinical explanations…","Tagging by specialty…"];
 
   useEffect(()=>{
-    try{const s=localStorage.getItem(STORAGE_KEY);if(s){const{cards:sc,idx:si}=JSON.parse(s);if(Array.isArray(sc)&&sc.length>0){setCards(sc);setIdx(si||0);setMode("review");}}}catch(_){}
+    fetch("/api/decks",{credentials:"include"})
+      .then(r=>r.ok?r.json():[])
+      .then(d=>setSavedDecks(d))
+      .catch(()=>{})
+      .finally(()=>setDecksLoading(false));
   },[]);
-
-  useEffect(()=>{
-    if(cards.length===0)return;
-    try{localStorage.setItem(STORAGE_KEY,JSON.stringify({cards,idx}));}catch(_){}
-  },[cards,idx]);
 
   useEffect(()=>{
     if(mode!=="loading")return;
@@ -651,7 +702,13 @@ function FlashcardView() {
       const raw=await callClaude(`NOTE TYPE: ${nt}\n\n${inputText}\n\nReturn ONLY a valid JSON array.`,SYSTEM_PROMPT);
       const parsed=robustParse(raw);
       if(!parsed.length){setError(`No cards found. Preview: "${raw.slice(0,200)}"`);setMode("input");return;}
-      setCards(parsed.map((c,i)=>({...c,id:Date.now()+i,tags:Array.isArray(c.tags)?c.tags:[],addedToAnki:false,isDeep:false})));
+      const cardsToSave=parsed.map((c,i)=>({...c,id:i,tags:Array.isArray(c.tags)?c.tags:[],addedToAnki:false,isDeep:false}));
+      const deckName=`${nt} — ${new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short"})}`;
+      const res=await fetch("/api/decks",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:deckName,noteType,cards:cardsToSave})});
+      const saved=await res.json();
+      setDeckId(saved.id);
+      setCards(saved.cards.map(c=>({...c,tags:Array.isArray(c.tags)?c.tags:[]})));
+      setSavedDecks(prev=>[saved,...prev]);
       setIdx(0);setDone(false);setMode("review");
     }catch(e){setError(`Generation failed: ${e.message}`);setMode("input");}
   };
@@ -661,15 +718,37 @@ function FlashcardView() {
     try{
       const raw=await callClaude("Generate 3 deeper flashcards. Return ONLY a JSON array.",DEEPER_PROMPT(cards[idx].text));
       const parsed=robustParse(raw);
-      if(parsed.length){
-        const nc=parsed.map((c,i)=>({...c,id:Date.now()+i,tags:Array.isArray(c.tags)?c.tags:[],addedToAnki:false,isDeep:true}));
+      if(parsed.length&&deckId){
+        const res=await fetch(`/api/decks/${deckId}/cards`,{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({cards:parsed,afterIndex:idx})});
+        const inserted=await res.json();
+        const nc=inserted.map(c=>({...c,tags:Array.isArray(c.tags)?c.tags:[]}));
         setCards(prev=>{const u=[...prev];u.splice(idx+1,0,...nc);return u;});setIdx(idx+1);
       }
     }catch(_){}setDeeperLoading(false);
   };
 
-  const toggleAdded=(id)=>setCards(p=>p.map(c=>c.id===id?{...c,addedToAnki:!c.addedToAnki}:c));
-  const reset=()=>{setMode("input");setCards([]);setInputText("");setIdx(0);setDone(false);try{localStorage.removeItem(STORAGE_KEY);}catch(_){}};
+  const toggleAdded=async(cardId)=>{
+    const card=cards.find(c=>c.id===cardId);
+    if(!card||!deckId)return;
+    const newVal=!card.addedToAnki;
+    setCards(p=>p.map(c=>c.id===cardId?{...c,addedToAnki:newVal}:c));
+    fetch(`/api/decks/${deckId}/cards/${cardId}`,{method:"PUT",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({addedToAnki:newVal})}).catch(()=>{});
+  };
+
+  const loadDeck=(deck)=>{
+    setDeckId(deck.id);
+    setCards(deck.cards.map(c=>({...c,tags:Array.isArray(c.tags)?c.tags:[]})));
+    setIdx(0);setDone(false);setMode("review");
+  };
+
+  const deleteDeck=async(id,e)=>{
+    e.stopPropagation();
+    await fetch(`/api/decks/${id}`,{method:"DELETE",credentials:"include"});
+    setSavedDecks(p=>p.filter(d=>d.id!==id));
+    if(deckId===id){setMode("input");setCards([]);setDeckId(null);}
+  };
+
+  const reset=()=>{setMode("input");setCards([]);setInputText("");setIdx(0);setDone(false);setDeckId(null);};
   const addedCount=cards.filter(c=>c.addedToAnki).length;
 
   if(mode==="input")return(
@@ -691,7 +770,25 @@ function FlashcardView() {
         className={`w-full mt-4 py-4 rounded-xl font-semibold text-base transition-all ${inputText.trim().length>=40?"bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-950":"bg-gray-800 text-gray-600 cursor-not-allowed"}`}>
         ✨ Generate Flashcards
       </button>
-      {(()=>{try{const s=localStorage.getItem(STORAGE_KEY);if(s){const{cards:sc}=JSON.parse(s);if(sc?.length)return(<button onClick={()=>{const{cards:sc,idx:si}=JSON.parse(localStorage.getItem(STORAGE_KEY));setCards(sc);setIdx(si||0);setMode("review");}} className="w-full mt-3 py-3 rounded-xl text-sm border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-white transition-all">💾 Resume saved session ({JSON.parse(s).cards?.length} cards)</button>);}}catch(_){}return null;})()}
+      {!decksLoading&&savedDecks.length>0&&(
+        <div className="mt-6">
+          <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Saved Sessions</p>
+          <div className="space-y-2">
+            {savedDecks.map(d=>(
+              <button key={d.id} onClick={()=>loadDeck(d)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-gray-900 border border-gray-800 hover:border-gray-700 transition-all text-left group">
+                <div>
+                  <p className="text-sm text-white font-medium">{d.name}</p>
+                  <p className="text-xs text-gray-600 mt-0.5">{d.cards?.length||0} cards · {new Date(d.createdAt).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"})}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-blue-500 group-hover:text-blue-400">Resume →</span>
+                  <button onClick={(e)=>deleteDeck(d.id,e)} className="text-gray-700 hover:text-red-400 text-xs px-1.5 py-1 rounded transition-all">✕</button>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -768,8 +865,23 @@ function FlashcardView() {
 
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 export default function MediAnki() {
+  const {user,isLoading,isAuthenticated,logout}=useAuth();
   const [tab,setTab]=useState("cards");
   const TABS=[{id:"cards",label:"🃏 Flashcards"},{id:"note",label:"📝 Clinical Note"},{id:"protocols",label:"📋 Protocols"}];
+
+  if(isLoading)return(
+    <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+      <div className="relative w-12 h-12">
+        <div className="absolute inset-0 rounded-full border-4 border-gray-800"/>
+        <div className="absolute inset-0 rounded-full border-4 border-blue-500 border-t-transparent animate-spin"/>
+      </div>
+    </div>
+  );
+
+  if(!isAuthenticated)return <LandingPage/>;
+
+  const displayName=user?.firstName||(user?.email?.split("@")[0])||"Resident";
+
   return(
     <div className="min-h-screen bg-gray-950 text-gray-100">
       <header className="border-b border-gray-800 px-5 py-3.5 flex items-center gap-3">
@@ -778,9 +890,21 @@ export default function MediAnki() {
           <h1 className="font-semibold text-white leading-tight">MediAnki</h1>
           <p className="text-gray-600 text-xs">Internal Medicine Resident Toolkit</p>
         </div>
-        <div className="ml-auto flex items-center gap-1.5 bg-gray-900 border border-gray-800 rounded-full px-2.5 py-1">
-          <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"/>
-          <span className="text-xs text-gray-500">AI Ready</span>
+        <div className="ml-auto flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-1.5 bg-gray-900 border border-gray-800 rounded-full px-2.5 py-1">
+            <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"/>
+            <span className="text-xs text-gray-500">AI Ready</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {user?.profileImageUrl
+              ?<img src={user.profileImageUrl} alt={displayName} className="w-7 h-7 rounded-full border border-gray-700"/>
+              :<div className="w-7 h-7 rounded-full bg-blue-700 flex items-center justify-center text-xs font-bold text-white">{displayName[0].toUpperCase()}</div>
+            }
+            <span className="text-xs text-gray-400 hidden sm:block">{displayName}</span>
+          </div>
+          <button onClick={()=>logout()} className="text-xs text-gray-600 hover:text-gray-400 border border-gray-800 hover:border-gray-700 px-2.5 py-1.5 rounded-lg transition-all">
+            Sign out
+          </button>
         </div>
       </header>
       <nav className="border-b border-gray-800 px-4 flex gap-1">

@@ -1,44 +1,68 @@
 # MediAnki
 
-A React web app that turns clinical notes into high-yield Anki flashcards for Internal Medicine residents studying for USMLE Step 3 / ABIM boards.
+A full-stack React/Express web app for Internal Medicine residents. Three-tab toolkit: Flashcards, Clinical Note generator, and Protocols library. All data saved per user account.
 
 ## Architecture
 
-- **Framework**: React 18 + Vite
+- **Frontend**: React 18 + Vite (port 5000)
+- **Backend**: Express.js + TypeScript via tsx (port 3001)
+- **Database**: PostgreSQL (Replit built-in) via Drizzle ORM
+- **Auth**: Replit Auth (OIDC) — supports Google, GitHub, Apple, email
+- **AI**: Anthropic Claude API (claude-sonnet-4-20250514), called directly from browser
 - **Styling**: Tailwind CSS v3
-- **AI**: Anthropic Claude API (claude-sonnet-4-20250514), called directly from the browser
-- **Storage**: localStorage (session persistence)
 
 ## Key Features
 
-- Paste clinical notes (Round Notes, ICU Transfer, Literature, Other)
-- AI extracts teachable concepts and generates 6–12 Cloze deletion flashcards
-- Each card has: Text (cloze), Extra (attending-level explanation), Tags (specialty)
-- "Go Deeper" button generates 3 additional drill-down cards on the current concept
-- Copy buttons for each field to paste directly into Anki's Add Card dialog
-- Mark cards as added to Anki with visual progress tracking
-- Keyboard navigation (← → arrow keys)
-- Session auto-saved to localStorage; resume on reload
-- Completion modal with summary
+**Flashcards tab:**
+- Paste clinical notes → Claude generates 6–12 Anki Cloze cards
+- "Go Deeper" button generates 3 drill-down cards on current concept
+- All sessions saved to database per user; resumable from "Saved Sessions" list
+- Card addedToAnki status persisted to database
+
+**Clinical Note tab:**
+- Paste raw clinical info → Claude writes a full structured ward note
+- Notes auto-saved per user; history viewable/restorable
+
+**Protocols tab:**
+- Static accordion library of disease protocols and order sets
 
 ## Environment Variables
 
 | Secret | Description |
 |--------|-------------|
 | `ANTHROPIC_API_KEY` | Anthropic API key — bridged to `import.meta.env.VITE_ANTHROPIC_KEY` via vite.config.js |
+| `DATABASE_URL` | PostgreSQL connection string (auto-set by Replit) |
+| `SESSION_SECRET` | Express session secret (auto-set by Replit) |
 
 ## File Structure
 
 ```
 src/
-  App.jsx       — Main component (all UI and logic)
-  index.jsx     — React entry point
-  index.css     — Tailwind directives
-tailwind.config.js
-postcss.config.js
-vite.config.js  — Defines VITE_ANTHROPIC_KEY from ANTHROPIC_API_KEY
+  App.jsx               — Main React component (all tabs + auth guard)
+  LandingPage.jsx       — Login page (shown when unauthenticated)
+  index.jsx             — React entry point with QueryClientProvider
+  hooks/use-auth.js     — useAuth hook (wraps /api/auth/user)
+  index.css             — Tailwind directives
+server/
+  index.ts              — Express entry point (port 3001)
+  db.ts                 — Drizzle + pg pool
+  routes.ts             — API routes: /api/decks, /api/notes
+  replit_integrations/auth/  — Replit Auth OIDC module (do not modify)
+shared/
+  schema.ts             — Drizzle schema: users, sessions, flashcard_decks, flashcard_cards, clinical_notes
+  models/auth.ts        — Auth table schemas (do not modify)
+vite.config.js          — Proxies /api → localhost:3001; defines VITE_ANTHROPIC_KEY
+drizzle.config.ts       — Drizzle kit config
+tsconfig.server.json    — TypeScript config for server (path alias @shared)
 ```
 
 ## Running
 
-The app runs on port 5000 via `npm run dev`. Configured as the "Start application" workflow.
+`npm run dev` starts both servers concurrently via the "Start application" workflow:
+- Express API server on port 3001
+- Vite dev server on port 5000 (proxies /api to Express)
+
+## Database
+
+Tables: `users`, `sessions`, `flashcard_decks`, `flashcard_cards`, `clinical_notes`
+Run `npm run db:push` to sync schema changes.
