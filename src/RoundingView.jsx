@@ -2,68 +2,57 @@ import { useState } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 
 const C = {
-  bg: "#F0F2F5",
-  card: "#FFFFFF",
-  accent: "#1A6B5A",
-  accentLight: "#E8F5F0",
-  accentDark: "#0F4A3E",
-  text: "#1A1D21",
-  textMuted: "#6B7280",
-  border: "#E2E5EA",
-  danger: "#DC4A4A",
-  dangerLight: "#FEF2F2",
-  warning: "#E59500",
-  warningLight: "#FFF8EB",
-  success: "#16A34A",
-  successLight: "#F0FDF4",
-  purple: "#7C3AED",
-  purpleLight: "#F3EEFF",
+  bg: "#F0F2F5", card: "#FFFFFF", accent: "#1A6B5A", accentLight: "#E8F5F0",
+  text: "#1A1D21", textMuted: "#6B7280", border: "#E2E5EA",
+  danger: "#DC4A4A", dangerLight: "#FEF2F2",
+  warning: "#E59500", warningLight: "#FFF8EB",
+  success: "#16A34A", successLight: "#F0FDF4",
+  purple: "#7C3AED", purpleLight: "#F3EEFF",
 };
+
+const TODAY = new Date().toISOString().split("T")[0];
+
+function daysElapsed(startDate) {
+  const s = new Date(startDate); s.setHours(0,0,0,0);
+  const t = new Date(); t.setHours(0,0,0,0);
+  return Math.max(1, Math.floor((t - s) / 86400000) + 1);
+}
 
 const SAMPLE_PATIENTS = [
   {
-    id: 1,
-    name: "Ahmed Al-Rashid",
-    age: 62,
-    gender: "M",
-    room: "4-201A",
-    admitDate: "2026-03-05",
-    dx: "Community-Acquired Pneumonia",
-    pmh: ["HTN", "DM Type 2", "CKD Stage 3"],
-    allergies: ["Penicillin"],
-    code: "Full Code",
+    id: 1, name: "Ahmed Al-Rashid", age: 62, gender: "M", room: "4-201A",
+    admitDate: "2026-03-05", dx: "Community-Acquired Pneumonia",
+    pmh: ["HTN", "DM Type 2", "CKD Stage 3"], allergies: ["Penicillin"], code: "Full Code",
     labs: [
       { date: "Mar 5", wbc: 18.2, hgb: 11.1, plt: 220, na: 138, k: 4.1, cr: 1.8, bun: 32, glucose: 210, lactate: 2.8 },
       { date: "Mar 6", wbc: 15.4, hgb: 10.8, plt: 215, na: 139, k: 3.9, cr: 1.7, bun: 29, glucose: 185, lactate: 2.1 },
       { date: "Mar 7", wbc: 12.1, hgb: 10.9, plt: 225, na: 140, k: 4.0, cr: 1.6, bun: 26, glucose: 162, lactate: 1.5 },
-      { date: "Mar 8", wbc: 9.8, hgb: 11.0, plt: 230, na: 141, k: 4.2, cr: 1.5, bun: 24, glucose: 148, lactate: 1.1 },
-      { date: "Mar 9", wbc: 8.2, hgb: 11.2, plt: 235, na: 140, k: 4.0, cr: 1.4, bun: 22, glucose: 135, lactate: 0.9 },
+      { date: "Mar 8", wbc: 9.8,  hgb: 11.0, plt: 230, na: 141, k: 4.2, cr: 1.5, bun: 24, glucose: 148, lactate: 1.1 },
+      { date: "Mar 9", wbc: 8.2,  hgb: 11.2, plt: 235, na: 140, k: 4.0, cr: 1.4, bun: 22, glucose: 135, lactate: 0.9 },
     ],
     cultures: [{ date: "Mar 5", type: "Blood Cx", result: "Strep pneumoniae – sensitive to ceftriaxone" }],
     assessments: [
-      { id: 1, problem: "CAP", plan: "Ceftriaxone 1g IV q24h – Day 5. De-escalate to PO amoxicillin if afebrile x 48h.", status: "active" },
-      { id: 2, problem: "AKI on CKD", plan: "Cr trending down. Continue gentle IVF. Renally dose all meds.", status: "active" },
-      { id: 3, problem: "DM Type 2", plan: "Insulin sliding scale + basal 16u qHS. Glucose improving.", status: "active" },
+      { id: 1, problem: "CAP", plan: "Ceftriaxone 1g IV q24h – Day 5. De-escalate to PO amoxicillin if afebrile x 48h.", status: "active", linkedLabs: ["wbc", "lactate"] },
+      { id: 2, problem: "AKI on CKD", plan: "Cr trending down. Continue gentle IVF. Renally dose all meds.", status: "active", linkedLabs: ["cr", "bun"] },
+      { id: 3, problem: "DM Type 2", plan: "Insulin sliding scale + basal 16u qHS. Glucose improving.", status: "active", linkedLabs: ["glucose"] },
     ],
     imaging: [
       { date: "Mar 5", type: "CXR", conclusion: "Right lower lobe consolidation consistent with pneumonia. No effusion." },
       { date: "Mar 7", type: "CXR", conclusion: "Interval improvement of RLL consolidation." },
     ],
-    consults: [
-      { date: "Mar 6", specialty: "Nephrology", note: "AKI likely pre-renal on CKD. Agrees with IVF. No HD needed. Will follow." },
+    consults: [{ date: "Mar 6", specialty: "Nephrology", note: "AKI likely pre-renal on CKD. Agrees with IVF. No HD needed. Will follow." }],
+    antibiotics: [{ id: 1, name: "Ceftriaxone 1g IV q24h", startDate: "2026-03-05", targetDays: 7 }],
+    tasks: [
+      { id: 1, text: "Order AM labs", done: false },
+      { id: 2, text: "Check blood cultures", done: true },
+      { id: 3, text: "Nephrology follow-up", done: false },
+      { id: 4, text: "Glucose log review", done: false },
     ],
   },
   {
-    id: 2,
-    name: "Sara Malik",
-    age: 45,
-    gender: "F",
-    room: "4-215B",
-    admitDate: "2026-03-07",
-    dx: "Acute Pancreatitis",
-    pmh: ["Cholelithiasis", "Obesity", "GERD"],
-    allergies: ["Sulfa"],
-    code: "Full Code",
+    id: 2, name: "Sara Malik", age: 45, gender: "F", room: "4-215B",
+    admitDate: "2026-03-07", dx: "Acute Pancreatitis",
+    pmh: ["Cholelithiasis", "Obesity", "GERD"], allergies: ["Sulfa"], code: "Full Code",
     labs: [
       { date: "Mar 7", wbc: 14.5, hgb: 13.2, plt: 195, na: 136, k: 3.7, cr: 0.9, bun: 18, glucose: 125, lipase: 1850 },
       { date: "Mar 8", wbc: 12.8, hgb: 13.0, plt: 190, na: 137, k: 3.8, cr: 0.9, bun: 16, glucose: 118, lipase: 980 },
@@ -71,23 +60,27 @@ const SAMPLE_PATIENTS = [
     ],
     cultures: [],
     assessments: [
-      { id: 1, problem: "Acute Pancreatitis", plan: "LR at 150 mL/hr. NPO → advance diet as tolerated. Pain control with IV Dilaudid PRN.", status: "active" },
-      { id: 2, problem: "Cholelithiasis", plan: "Surgery consulted for cholecystectomy once pancreatitis resolves.", status: "pending" },
+      { id: 1, problem: "Acute Pancreatitis", plan: "LR at 150 mL/hr. NPO → advance diet as tolerated. Pain control with IV Dilaudid PRN.", status: "active", linkedLabs: ["lipase", "wbc"] },
+      { id: 2, problem: "Cholelithiasis", plan: "Surgery consulted for cholecystectomy once pancreatitis resolves.", status: "pending", linkedLabs: [] },
     ],
-    imaging: [
-      { date: "Mar 7", type: "CT Abdomen", conclusion: "Peripancreatic fat stranding consistent with acute pancreatitis. No necrosis. Cholelithiasis without cholecystitis." },
-    ],
-    consults: [
-      { date: "Mar 7", specialty: "General Surgery", note: "Will plan cholecystectomy once lipase normalizes and tolerating diet. No urgent surgical intervention needed." },
+    imaging: [{ date: "Mar 7", type: "CT Abdomen", conclusion: "Peripancreatic fat stranding consistent with acute pancreatitis. No necrosis. Cholelithiasis without cholecystitis." }],
+    consults: [{ date: "Mar 7", specialty: "General Surgery", note: "Will plan cholecystectomy once lipase normalizes and tolerating diet. No urgent surgical intervention needed." }],
+    antibiotics: [],
+    tasks: [
+      { id: 1, text: "Check lipase trend", done: false },
+      { id: 2, text: "Advance diet if tolerated", done: false },
+      { id: 3, text: "Surgery follow-up", done: false },
     ],
   },
 ];
 
 const LAB_GROUPS = {
-  CBC: { keys: ["wbc", "hgb", "plt"], colors: ["#DC4A4A", "#1A6B5A", "#7C3AED"], units: { wbc: "K/uL", hgb: "g/dL", plt: "K/uL" } },
-  BMP: { keys: ["na", "k", "cr", "bun", "glucose"], colors: ["#E59500", "#1A6B5A", "#DC4A4A", "#7C3AED", "#3B82F6"], units: { na: "mEq/L", k: "mEq/L", cr: "mg/dL", bun: "mg/dL", glucose: "mg/dL" } },
-  Other: { keys: ["lactate", "lipase"], colors: ["#DC4A4A", "#E59500"], units: { lactate: "mmol/L", lipase: "U/L" } },
+  CBC: { keys: ["wbc","hgb","plt"], colors: ["#DC4A4A","#1A6B5A","#7C3AED"], units: { wbc:"K/uL", hgb:"g/dL", plt:"K/uL" } },
+  BMP: { keys: ["na","k","cr","bun","glucose"], colors: ["#E59500","#1A6B5A","#DC4A4A","#7C3AED","#3B82F6"], units: { na:"mEq/L", k:"mEq/L", cr:"mg/dL", bun:"mg/dL", glucose:"mg/dL" } },
+  Other: { keys: ["lactate","lipase"], colors: ["#DC4A4A","#E59500"], units: { lactate:"mmol/L", lipase:"U/L" } },
 };
+
+const QUICK_TASKS = ["Order AM labs","Call family","Remove foley","Follow-up cultures","Repeat CXR","Check I/Os","Ambulate patient","Wound care","Nutrition consult","PT/OT consult"];
 
 const Icons = {
   back: (<svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M15 19l-7-7 7-7"/></svg>),
@@ -101,204 +94,51 @@ const Icons = {
   trash: (<svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>),
   edit: (<svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>),
   copy: (<svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>),
+  task: (<svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><rect x="3" y="5" width="4" height="4" rx="1"/><path d="M10 7h11M3 12h4M10 12h11M3 19h4M10 19h11"/><rect x="3" y="17" width="4" height="4" rx="1"/></svg>),
+  pill: (<svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M10.5 20H4a2 2 0 01-2-2V6a2 2 0 012-2h6.5M13.5 4H20a2 2 0 012 2v12a2 2 0 01-2 2h-6.5M12 4v16"/></svg>),
+  link: (<svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>),
+  discharge: (<svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>),
 };
 
 const S = {
-  app: {
-    fontFamily: "'DM Sans', 'Segoe UI', system-ui, sans-serif",
-    background: C.bg,
-    minHeight: "calc(100vh - 120px)",
-    color: C.text,
-    fontSize: 14,
-    lineHeight: 1.5,
-    position: "relative",
-  },
-  header: {
-    background: C.accent,
-    color: "#fff",
-    padding: "16px 20px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    boxShadow: "0 2px 12px rgba(26,107,90,0.25)",
-  },
-  headerTitle: { fontSize: 18, fontWeight: 700, letterSpacing: "-0.02em" },
-  headerSub: { fontSize: 11, opacity: 0.8, marginTop: 2 },
-  body: { padding: "12px 16px 100px" },
-  patientCard: {
-    background: C.card,
-    borderRadius: 14,
-    padding: "16px 18px",
-    marginBottom: 10,
-    border: `1px solid ${C.border}`,
-    cursor: "pointer",
-    transition: "all 0.15s ease",
-    boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
-  },
-  patientName: { fontSize: 16, fontWeight: 700, color: C.text },
-  badge: (bg, color) => ({
-    display: "inline-block",
-    padding: "2px 8px",
-    borderRadius: 6,
-    fontSize: 11,
-    fontWeight: 600,
-    background: bg,
-    color: color,
-    marginRight: 6,
-    marginTop: 4,
+  app: { fontFamily:"'DM Sans','Segoe UI',system-ui,sans-serif", background:C.bg, minHeight:"calc(100vh - 120px)", color:C.text, fontSize:14, lineHeight:1.5, position:"relative" },
+  header: { background:C.accent, color:"#fff", padding:"16px 20px", display:"flex", alignItems:"center", justifyContent:"space-between", boxShadow:"0 2px 12px rgba(26,107,90,0.25)" },
+  headerTitle: { fontSize:18, fontWeight:700, letterSpacing:"-0.02em" },
+  headerSub: { fontSize:11, opacity:0.8, marginTop:2 },
+  body: { padding:"12px 16px 100px" },
+  patientCard: { background:C.card, borderRadius:14, padding:"16px 18px", marginBottom:10, border:`1px solid ${C.border}`, cursor:"pointer", transition:"all 0.15s ease", boxShadow:"0 1px 3px rgba(0,0,0,0.04)" },
+  patientName: { fontSize:16, fontWeight:700, color:C.text },
+  badge: (bg,color) => ({ display:"inline-block", padding:"2px 8px", borderRadius:6, fontSize:11, fontWeight:600, background:bg, color, marginRight:6, marginTop:4 }),
+  tabBar: { display:"flex", gap:4, padding:"8px 16px", background:C.card, borderBottom:`1px solid ${C.border}`, overflowX:"auto" },
+  tab: (active) => ({ padding:"8px 14px", borderRadius:10, fontSize:12, fontWeight:600, background:active?C.accent:"transparent", color:active?"#fff":C.textMuted, border:"none", cursor:"pointer", whiteSpace:"nowrap", transition:"all 0.15s", display:"flex", alignItems:"center", gap:5 }),
+  section: { background:C.card, borderRadius:14, padding:"16px 18px", marginBottom:12, border:`1px solid ${C.border}` },
+  sectionTitle: { fontSize:13, fontWeight:700, textTransform:"uppercase", letterSpacing:"0.05em", color:C.textMuted, marginBottom:12, display:"flex", alignItems:"center", gap:8 },
+  input: { width:"100%", padding:"10px 12px", borderRadius:10, border:`1px solid ${C.border}`, fontSize:13, fontFamily:"inherit", outline:"none", boxSizing:"border-box", transition:"border 0.15s" },
+  textarea: { width:"100%", padding:"10px 12px", borderRadius:10, border:`1px solid ${C.border}`, fontSize:13, fontFamily:"inherit", outline:"none", resize:"vertical", minHeight:70, boxSizing:"border-box" },
+  btn: (variant="primary") => ({
+    padding:"10px 18px", borderRadius:10, fontSize:13, fontWeight:600, fontFamily:"inherit", border:"none", cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6, transition:"all 0.15s",
+    ...(variant==="primary" && { background:C.accent, color:"#fff" }),
+    ...(variant==="secondary" && { background:C.accentLight, color:C.accent }),
+    ...(variant==="danger" && { background:C.dangerLight, color:C.danger }),
+    ...(variant==="ghost" && { background:"transparent", color:C.textMuted, padding:"6px 10px" }),
   }),
-  tabBar: {
-    display: "flex",
-    gap: 4,
-    padding: "8px 16px",
-    background: C.card,
-    borderBottom: `1px solid ${C.border}`,
-    overflowX: "auto",
-  },
-  tab: (active) => ({
-    padding: "8px 14px",
-    borderRadius: 10,
-    fontSize: 12,
-    fontWeight: 600,
-    background: active ? C.accent : "transparent",
-    color: active ? "#fff" : C.textMuted,
-    border: "none",
-    cursor: "pointer",
-    whiteSpace: "nowrap",
-    transition: "all 0.15s",
-    display: "flex",
-    alignItems: "center",
-    gap: 5,
-  }),
-  section: {
-    background: C.card,
-    borderRadius: 14,
-    padding: "16px 18px",
-    marginBottom: 12,
-    border: `1px solid ${C.border}`,
-  },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: 700,
-    textTransform: "uppercase",
-    letterSpacing: "0.05em",
-    color: C.textMuted,
-    marginBottom: 12,
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-  },
-  input: {
-    width: "100%",
-    padding: "10px 12px",
-    borderRadius: 10,
-    border: `1px solid ${C.border}`,
-    fontSize: 13,
-    fontFamily: "inherit",
-    outline: "none",
-    boxSizing: "border-box",
-    transition: "border 0.15s",
-  },
-  textarea: {
-    width: "100%",
-    padding: "10px 12px",
-    borderRadius: 10,
-    border: `1px solid ${C.border}`,
-    fontSize: 13,
-    fontFamily: "inherit",
-    outline: "none",
-    resize: "vertical",
-    minHeight: 70,
-    boxSizing: "border-box",
-  },
-  btn: (variant = "primary") => ({
-    padding: "10px 18px",
-    borderRadius: 10,
-    fontSize: 13,
-    fontWeight: 600,
-    fontFamily: "inherit",
-    border: "none",
-    cursor: "pointer",
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 6,
-    transition: "all 0.15s",
-    ...(variant === "primary" && { background: C.accent, color: "#fff" }),
-    ...(variant === "secondary" && { background: C.accentLight, color: C.accent }),
-    ...(variant === "danger" && { background: C.dangerLight, color: C.danger }),
-    ...(variant === "ghost" && { background: "transparent", color: C.textMuted, padding: "6px 10px" }),
-  }),
-  statusDot: (status) => ({
-    width: 8,
-    height: 8,
-    borderRadius: "50%",
-    background: status === "active" ? C.success : status === "pending" ? C.warning : C.textMuted,
-    flexShrink: 0,
-  }),
-  fab: {
-    position: "fixed",
-    bottom: 24,
-    right: 24,
-    width: 56,
-    height: 56,
-    borderRadius: "50%",
-    background: C.accent,
-    color: "#fff",
-    border: "none",
-    boxShadow: "0 4px 16px rgba(26,107,90,0.35)",
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 200,
-    transition: "transform 0.15s",
-  },
-  modal: {
-    position: "fixed",
-    inset: 0,
-    zIndex: 300,
-    display: "flex",
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-  modalOverlay: {
-    position: "absolute",
-    inset: 0,
-    background: "rgba(0,0,0,0.4)",
-  },
-  modalContent: {
-    position: "relative",
-    background: C.card,
-    borderRadius: "20px 20px 0 0",
-    padding: "24px 20px 32px",
-    width: "100%",
-    maxWidth: 600,
-    maxHeight: "85vh",
-    overflowY: "auto",
-  },
-  noteBox: {
-    background: "#F8FAFC",
-    border: `1px solid ${C.border}`,
-    borderRadius: 12,
-    padding: 16,
-    fontSize: 13,
-    lineHeight: 1.7,
-    whiteSpace: "pre-wrap",
-    fontFamily: "'DM Mono', 'Courier New', monospace",
-    maxHeight: 400,
-    overflowY: "auto",
-  },
+  statusDot: (status) => ({ width:8, height:8, borderRadius:"50%", background:status==="active"?C.success:status==="pending"?C.warning:C.textMuted, flexShrink:0 }),
+  fab: { position:"fixed", bottom:24, right:24, width:56, height:56, borderRadius:"50%", background:C.accent, color:"#fff", border:"none", boxShadow:"0 4px 16px rgba(26,107,90,0.35)", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", zIndex:200, transition:"transform 0.15s" },
+  modal: { position:"fixed", inset:0, zIndex:300, display:"flex", alignItems:"flex-end", justifyContent:"center" },
+  modalOverlay: { position:"absolute", inset:0, background:"rgba(0,0,0,0.4)" },
+  modalContent: { position:"relative", background:C.card, borderRadius:"20px 20px 0 0", padding:"24px 20px 32px", width:"100%", maxWidth:600, maxHeight:"85vh", overflowY:"auto" },
+  noteBox: { background:"#F8FAFC", border:`1px solid ${C.border}`, borderRadius:12, padding:16, fontSize:13, lineHeight:1.7, whiteSpace:"pre-wrap", fontFamily:"'DM Mono','Courier New',monospace", maxHeight:400, overflowY:"auto" },
 };
 
 function Modal({ show, onClose, title, children }) {
   if (!show) return null;
   return (
     <div style={S.modal}>
-      <div style={S.modalOverlay} onClick={onClose} />
+      <div style={S.modalOverlay} onClick={onClose}/>
       <div style={S.modalContent}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{title}</h3>
-          <button onClick={onClose} style={{ ...S.btn("ghost"), fontSize: 20, padding: 4 }}>✕</button>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+          <h3 style={{ margin:0, fontSize:17, fontWeight:700 }}>{title}</h3>
+          <button onClick={onClose} style={{ ...S.btn("ghost"), fontSize:20, padding:4 }}>✕</button>
         </div>
         {children}
       </div>
@@ -310,32 +150,19 @@ function LabTrendsChart({ labs, group }) {
   const cfg = LAB_GROUPS[group];
   if (!cfg) return null;
   const availableKeys = cfg.keys.filter((k) => labs.some((l) => l[k] != null));
-  if (availableKeys.length === 0) return <p style={{ color: C.textMuted, fontSize: 12 }}>No data for {group}</p>;
-
+  if (availableKeys.length === 0) return <p style={{ color:C.textMuted, fontSize:12 }}>No data for {group}</p>;
   return (
-    <div style={{ marginBottom: 16 }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: C.textMuted, marginBottom: 8 }}>{group}</div>
+    <div style={{ marginBottom:16 }}>
+      <div style={{ fontSize:12, fontWeight:700, color:C.textMuted, marginBottom:8 }}>{group}</div>
       <ResponsiveContainer width="100%" height={180}>
-        <LineChart data={labs} margin={{ top: 5, right: 10, left: -15, bottom: 5 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke={C.border} />
-          <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-          <YAxis tick={{ fontSize: 10 }} />
-          <Tooltip
-            contentStyle={{ borderRadius: 10, fontSize: 12, border: `1px solid ${C.border}` }}
-            formatter={(val, name) => [`${val} ${cfg.units[name] || ""}`, name.toUpperCase()]}
-          />
-          <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
-          {availableKeys.map((key, i) => (
-            <Line
-              key={key}
-              type="monotone"
-              dataKey={key}
-              name={key.toUpperCase()}
-              stroke={cfg.colors[cfg.keys.indexOf(key)]}
-              strokeWidth={2}
-              dot={{ r: 3, fill: cfg.colors[cfg.keys.indexOf(key)] }}
-              connectNulls
-            />
+        <LineChart data={labs} margin={{ top:5, right:10, left:-15, bottom:5 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={C.border}/>
+          <XAxis dataKey="date" tick={{ fontSize:10 }}/>
+          <YAxis tick={{ fontSize:10 }}/>
+          <Tooltip contentStyle={{ borderRadius:10, fontSize:12, border:`1px solid ${C.border}` }} formatter={(val,name) => [`${val} ${cfg.units[name]||""}`, name.toUpperCase()]}/>
+          <Legend iconSize={8} wrapperStyle={{ fontSize:10 }}/>
+          {availableKeys.map((key) => (
+            <Line key={key} type="monotone" dataKey={key} name={key.toUpperCase()} stroke={cfg.colors[cfg.keys.indexOf(key)]} strokeWidth={2} dot={{ r:3, fill:cfg.colors[cfg.keys.indexOf(key)] }} connectNulls/>
           ))}
         </LineChart>
       </ResponsiveContainer>
@@ -345,19 +172,18 @@ function LabTrendsChart({ labs, group }) {
 
 function LabTable({ labs }) {
   if (!labs.length) return null;
-  const latest = labs[labs.length - 1];
-  const prev = labs.length > 1 ? labs[labs.length - 2] : null;
+  const latest = labs[labs.length-1];
+  const prev = labs.length > 1 ? labs[labs.length-2] : null;
   const allKeys = [...new Set(labs.flatMap((l) => Object.keys(l).filter((k) => k !== "date")))];
-
   return (
-    <div style={{ overflowX: "auto", marginBottom: 16 }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+    <div style={{ overflowX:"auto", marginBottom:16 }}>
+      <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
         <thead>
-          <tr style={{ borderBottom: `2px solid ${C.border}` }}>
-            <th style={{ textAlign: "left", padding: "6px 8px", color: C.textMuted, fontWeight: 600 }}>Lab</th>
-            <th style={{ textAlign: "right", padding: "6px 8px", color: C.textMuted, fontWeight: 600 }}>Latest</th>
-            <th style={{ textAlign: "right", padding: "6px 8px", color: C.textMuted, fontWeight: 600 }}>Prev</th>
-            <th style={{ textAlign: "center", padding: "6px 8px", color: C.textMuted, fontWeight: 600 }}>Δ</th>
+          <tr style={{ borderBottom:`2px solid ${C.border}` }}>
+            <th style={{ textAlign:"left", padding:"6px 8px", color:C.textMuted, fontWeight:600 }}>Lab</th>
+            <th style={{ textAlign:"right", padding:"6px 8px", color:C.textMuted, fontWeight:600 }}>Latest</th>
+            <th style={{ textAlign:"right", padding:"6px 8px", color:C.textMuted, fontWeight:600 }}>Prev</th>
+            <th style={{ textAlign:"center", padding:"6px 8px", color:C.textMuted, fontWeight:600 }}>Δ</th>
           </tr>
         </thead>
         <tbody>
@@ -366,12 +192,12 @@ function LabTable({ labs }) {
             const p = prev ? prev[key] : null;
             const diff = curr != null && p != null ? curr - p : null;
             return (
-              <tr key={key} style={{ borderBottom: `1px solid ${C.border}` }}>
-                <td style={{ padding: "6px 8px", fontWeight: 600 }}>{key.toUpperCase()}</td>
-                <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: 700 }}>{curr ?? "—"}</td>
-                <td style={{ padding: "6px 8px", textAlign: "right", color: C.textMuted }}>{p ?? "—"}</td>
-                <td style={{ padding: "6px 8px", textAlign: "center", fontWeight: 600, color: diff > 0 ? C.danger : diff < 0 ? C.success : C.textMuted }}>
-                  {diff != null ? `${diff > 0 ? "↑" : diff < 0 ? "↓" : "→"}${Math.abs(diff).toFixed(1)}` : "—"}
+              <tr key={key} style={{ borderBottom:`1px solid ${C.border}` }}>
+                <td style={{ padding:"6px 8px", fontWeight:600 }}>{key.toUpperCase()}</td>
+                <td style={{ padding:"6px 8px", textAlign:"right", fontWeight:700 }}>{curr ?? "—"}</td>
+                <td style={{ padding:"6px 8px", textAlign:"right", color:C.textMuted }}>{p ?? "—"}</td>
+                <td style={{ padding:"6px 8px", textAlign:"center", fontWeight:600, color:diff>0?C.danger:diff<0?C.success:C.textMuted }}>
+                  {diff != null ? `${diff>0?"↑":diff<0?"↓":"→"}${Math.abs(diff).toFixed(1)}` : "—"}
                 </td>
               </tr>
             );
@@ -384,7 +210,7 @@ function LabTable({ labs }) {
 
 function generateNote(patient, options) {
   const { showTrends, showLatestLabs, showImaging, showConsults, showCultures } = options;
-  const latest = patient.labs[patient.labs.length - 1];
+  const latest = patient.labs[patient.labs.length-1];
   const dayNum = patient.labs.length;
   let note = "";
 
@@ -392,21 +218,24 @@ function generateNote(patient, options) {
   note += `  ${patient.name} | ${patient.age}${patient.gender} | Rm ${patient.room}\n`;
   note += `  Admit: ${patient.admitDate} | ${patient.dx}\n`;
   note += `══════════════════════════════════\n\n`;
-
   note += `PMH: ${patient.pmh.join(", ")}\n`;
   note += `Allergies: ${patient.allergies.join(", ")}\n`;
   note += `Code Status: ${patient.code}\n\n`;
 
+  const allLinkedLabs = patient.assessments.flatMap((a) => a.linkedLabs || []);
+
   if (showLatestLabs && latest) {
-    note += `── LABS (Day ${dayNum}) ──\n`;
-    Object.entries(latest)
-      .filter(([k]) => k !== "date")
-      .forEach(([k, v]) => {
-        const prev = patient.labs.length > 1 ? patient.labs[patient.labs.length - 2][k] : null;
-        const arrow = prev != null ? (v > prev ? " ↑" : v < prev ? " ↓" : " →") : "";
+    const unlinkedKeys = Object.keys(latest).filter((k) => k !== "date" && !allLinkedLabs.includes(k));
+    if (unlinkedKeys.length > 0) {
+      note += `── LABS (Day ${dayNum}) ──\n`;
+      unlinkedKeys.forEach((k) => {
+        const v = latest[k];
+        const prevVal = patient.labs.length > 1 ? patient.labs[patient.labs.length-2][k] : null;
+        const arrow = prevVal != null ? (v > prevVal ? " ↑" : v < prevVal ? " ↓" : " →") : "";
         note += `  ${k.toUpperCase()}: ${v}${arrow}\n`;
       });
-    note += "\n";
+      note += "\n";
+    }
   }
 
   if (showTrends && patient.labs.length > 1) {
@@ -421,8 +250,15 @@ function generateNote(patient, options) {
 
   if (showCultures && patient.cultures.length > 0) {
     note += `── CULTURES ──\n`;
-    patient.cultures.forEach((c) => {
-      note += `  [${c.date}] ${c.type}: ${c.result}\n`;
+    patient.cultures.forEach((c) => { note += `  [${c.date}] ${c.type}: ${c.result}\n`; });
+    note += "\n";
+  }
+
+  if (patient.antibiotics && patient.antibiotics.length > 0) {
+    note += `── ANTIBIOTICS ──\n`;
+    patient.antibiotics.forEach((abx) => {
+      const day = daysElapsed(abx.startDate);
+      note += `  ${abx.name} — Day ${day} of ${abx.targetDays} (started ${abx.startDate})\n`;
     });
     note += "\n";
   }
@@ -431,24 +267,31 @@ function generateNote(patient, options) {
     note += `── ASSESSMENT & PLAN ──\n`;
     patient.assessments.forEach((a, i) => {
       const icon = a.status === "active" ? "●" : a.status === "pending" ? "◐" : "○";
-      note += `\n  ${i + 1}. ${a.problem} [${icon} ${a.status}]\n     ${a.plan}\n`;
+      note += `\n  ${i+1}. ${a.problem} [${icon} ${a.status}]\n     ${a.plan}\n`;
+      if (latest && a.linkedLabs && a.linkedLabs.length > 0) {
+        note += `     Labs: `;
+        const labParts = a.linkedLabs.map((k) => {
+          const v = latest[k];
+          if (v == null) return null;
+          const prevVal = patient.labs.length > 1 ? patient.labs[patient.labs.length-2][k] : null;
+          const arrow = prevVal != null ? (v > prevVal ? "↑" : v < prevVal ? "↓" : "→") : "";
+          return `${k.toUpperCase()} ${v}${arrow}`;
+        }).filter(Boolean);
+        note += labParts.join("  |  ") + "\n";
+      }
     });
     note += "\n";
   }
 
   if (showImaging && patient.imaging.length > 0) {
     note += `── IMAGING ──\n`;
-    patient.imaging.forEach((img) => {
-      note += `  [${img.date}] ${img.type}: ${img.conclusion}\n`;
-    });
+    patient.imaging.forEach((img) => { note += `  [${img.date}] ${img.type}: ${img.conclusion}\n`; });
     note += "\n";
   }
 
   if (showConsults && patient.consults.length > 0) {
     note += `── CONSULTATIONS ──\n`;
-    patient.consults.forEach((c) => {
-      note += `  [${c.date}] ${c.specialty}: ${c.note}\n`;
-    });
+    patient.consults.forEach((c) => { note += `  [${c.date}] ${c.specialty}: ${c.note}\n`; });
     note += "\n";
   }
 
@@ -462,133 +305,136 @@ export default function RoundingView() {
   const [patients, setPatients] = useState(SAMPLE_PATIENTS);
   const [selectedId, setSelectedId] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
+  const [confirmDischargeId, setConfirmDischargeId] = useState(null);
+
   const [showAddLab, setShowAddLab] = useState(false);
   const [showAddAssessment, setShowAddAssessment] = useState(false);
   const [showAddImaging, setShowAddImaging] = useState(false);
   const [showAddConsult, setShowAddConsult] = useState(false);
   const [showAddPatient, setShowAddPatient] = useState(false);
-  const [showNoteGen, setShowNoteGen] = useState(false);
+  const [showAddTask, setShowAddTask] = useState(false);
+  const [showAddAbx, setShowAddAbx] = useState(false);
+  const [showQuickTasks, setShowQuickTasks] = useState(false);
+
   const [generatedNote, setGeneratedNote] = useState("");
   const [copied, setCopied] = useState(false);
-  const [noteOptions, setNoteOptions] = useState({
-    showTrends: true, showLatestLabs: true, showImaging: true, showConsults: true, showCultures: true,
-  });
+  const [noteOptions, setNoteOptions] = useState({ showTrends:true, showLatestLabs:true, showImaging:true, showConsults:true, showCultures:true });
+  const [linkLabsForAssess, setLinkLabsForAssess] = useState(null);
 
   const [newLab, setNewLab] = useState({});
-  const [newAssessment, setNewAssessment] = useState({ problem: "", plan: "" });
-  const [newImaging, setNewImaging] = useState({ type: "", conclusion: "" });
-  const [newConsult, setNewConsult] = useState({ specialty: "", note: "" });
-  const [newPatient, setNewPatient] = useState({ name: "", age: "", gender: "M", room: "", dx: "", pmh: "", allergies: "" });
+  const [newAssessment, setNewAssessment] = useState({ problem:"", plan:"" });
+  const [newImaging, setNewImaging] = useState({ type:"", conclusion:"" });
+  const [newConsult, setNewConsult] = useState({ specialty:"", note:"" });
+  const [newPatient, setNewPatient] = useState({ name:"", age:"", gender:"M", room:"", dx:"", pmh:"", allergies:"" });
+  const [newTaskText, setNewTaskText] = useState("");
+  const [newAbx, setNewAbx] = useState({ name:"", startDate:TODAY, targetDays:"" });
 
   const patient = patients.find((p) => p.id === selectedId);
 
-  const updatePatient = (id, fn) => {
-    setPatients((prev) => prev.map((p) => (p.id === id ? fn({ ...p }) : p)));
+  const updatePatient = (id, fn) => setPatients((prev) => prev.map((p) => p.id === id ? fn({ ...p }) : p));
+
+  const handleDischarge = (id) => {
+    setPatients((prev) => prev.filter((p) => p.id !== id));
+    setConfirmDischargeId(null);
+    if (selectedId === id) setSelectedId(null);
   };
 
   const handleAddLab = () => {
-    const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    const labEntry = { date: today };
-    Object.entries(newLab).forEach(([k, v]) => {
-      if (v !== "") labEntry[k] = parseFloat(v);
-    });
-    updatePatient(selectedId, (p) => ({ ...p, labs: [...p.labs, labEntry] }));
-    setNewLab({});
-    setShowAddLab(false);
+    const today = new Date().toLocaleDateString("en-US", { month:"short", day:"numeric" });
+    const entry = { date: today };
+    Object.entries(newLab).forEach(([k,v]) => { if (v !== "") entry[k] = parseFloat(v); });
+    updatePatient(selectedId, (p) => ({ ...p, labs: [...p.labs, entry] }));
+    setNewLab({}); setShowAddLab(false);
   };
 
   const handleAddAssessment = () => {
-    const id = Date.now();
-    updatePatient(selectedId, (p) => ({
-      ...p,
-      assessments: [...p.assessments, { ...newAssessment, id, status: "active" }],
-    }));
-    setNewAssessment({ problem: "", plan: "" });
-    setShowAddAssessment(false);
+    updatePatient(selectedId, (p) => ({ ...p, assessments: [...p.assessments, { ...newAssessment, id:Date.now(), status:"active", linkedLabs:[] }] }));
+    setNewAssessment({ problem:"", plan:"" }); setShowAddAssessment(false);
   };
 
   const handleAddImaging = () => {
-    const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    updatePatient(selectedId, (p) => ({
-      ...p,
-      imaging: [...p.imaging, { ...newImaging, date: today }],
-    }));
-    setNewImaging({ type: "", conclusion: "" });
-    setShowAddImaging(false);
+    const today = new Date().toLocaleDateString("en-US", { month:"short", day:"numeric" });
+    updatePatient(selectedId, (p) => ({ ...p, imaging: [...p.imaging, { ...newImaging, date:today }] }));
+    setNewImaging({ type:"", conclusion:"" }); setShowAddImaging(false);
   };
 
   const handleAddConsult = () => {
-    const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    updatePatient(selectedId, (p) => ({
-      ...p,
-      consults: [...p.consults, { ...newConsult, date: today }],
-    }));
-    setNewConsult({ specialty: "", note: "" });
-    setShowAddConsult(false);
+    const today = new Date().toLocaleDateString("en-US", { month:"short", day:"numeric" });
+    updatePatient(selectedId, (p) => ({ ...p, consults: [...p.consults, { ...newConsult, date:today }] }));
+    setNewConsult({ specialty:"", note:"" }); setShowAddConsult(false);
   };
 
   const handleAddPatient = () => {
-    const today = new Date().toISOString().split("T")[0];
     const np = {
-      id: Date.now(),
-      name: newPatient.name,
-      age: parseInt(newPatient.age) || 0,
-      gender: newPatient.gender,
-      room: newPatient.room,
-      admitDate: today,
-      dx: newPatient.dx,
-      pmh: newPatient.pmh.split(",").map((s) => s.trim()).filter(Boolean),
-      allergies: newPatient.allergies.split(",").map((s) => s.trim()).filter(Boolean),
-      code: "Full Code",
-      labs: [],
-      cultures: [],
-      assessments: [],
-      imaging: [],
-      consults: [],
+      id: Date.now(), name:newPatient.name, age:parseInt(newPatient.age)||0, gender:newPatient.gender,
+      room:newPatient.room, admitDate:TODAY, dx:newPatient.dx,
+      pmh: newPatient.pmh.split(",").map((s)=>s.trim()).filter(Boolean),
+      allergies: newPatient.allergies.split(",").map((s)=>s.trim()).filter(Boolean),
+      code:"Full Code", labs:[], cultures:[], assessments:[], imaging:[], consults:[], antibiotics:[], tasks:[],
     };
     setPatients((prev) => [...prev, np]);
-    setNewPatient({ name: "", age: "", gender: "M", room: "", dx: "", pmh: "", allergies: "" });
+    setNewPatient({ name:"", age:"", gender:"M", room:"", dx:"", pmh:"", allergies:"" });
     setShowAddPatient(false);
+  };
+
+  const handleAddTask = (text) => {
+    if (!text.trim()) return;
+    updatePatient(selectedId, (p) => ({ ...p, tasks: [...(p.tasks||[]), { id:Date.now(), text:text.trim(), done:false }] }));
+    setNewTaskText(""); setShowAddTask(false); setShowQuickTasks(false);
+  };
+
+  const toggleTask = (taskId) => {
+    updatePatient(selectedId, (p) => ({ ...p, tasks: p.tasks.map((t) => t.id===taskId ? { ...t, done:!t.done } : t) }));
+  };
+
+  const deleteTask = (taskId) => {
+    updatePatient(selectedId, (p) => ({ ...p, tasks: p.tasks.filter((t) => t.id!==taskId) }));
+  };
+
+  const resetTasks = () => {
+    updatePatient(selectedId, (p) => ({ ...p, tasks: p.tasks.map((t) => ({ ...t, done:false })) }));
+  };
+
+  const handleAddAbx = () => {
+    if (!newAbx.name || !newAbx.targetDays) return;
+    updatePatient(selectedId, (p) => ({ ...p, antibiotics: [...(p.antibiotics||[]), { id:Date.now(), ...newAbx, targetDays:parseInt(newAbx.targetDays) }] }));
+    setNewAbx({ name:"", startDate:TODAY, targetDays:"" }); setShowAddAbx(false);
+  };
+
+  const deleteAbx = (abxId) => {
+    updatePatient(selectedId, (p) => ({ ...p, antibiotics: p.antibiotics.filter((a) => a.id!==abxId) }));
+  };
+
+  const toggleLabLink = (assessId, labKey) => {
+    updatePatient(selectedId, (p) => ({
+      ...p,
+      assessments: p.assessments.map((a) => {
+        if (a.id !== assessId) return a;
+        const linked = a.linkedLabs || [];
+        return { ...a, linkedLabs: linked.includes(labKey) ? linked.filter((k)=>k!==labKey) : [...linked, labKey] };
+      }),
+    }));
   };
 
   const toggleAssessmentStatus = (assessId) => {
     updatePatient(selectedId, (p) => ({
       ...p,
       assessments: p.assessments.map((a) =>
-        a.id === assessId
-          ? { ...a, status: a.status === "active" ? "completed" : a.status === "completed" ? "pending" : "active" }
-          : a
+        a.id===assessId ? { ...a, status:a.status==="active"?"completed":a.status==="completed"?"pending":"active" } : a
       ),
     }));
   };
 
   const deleteAssessment = (assessId) => {
-    updatePatient(selectedId, (p) => ({
-      ...p,
-      assessments: p.assessments.filter((a) => a.id !== assessId),
-    }));
+    updatePatient(selectedId, (p) => ({ ...p, assessments: p.assessments.filter((a) => a.id!==assessId) }));
   };
 
-  const handleGenerateNote = () => {
-    const note = generateNote(patient, noteOptions);
-    setGeneratedNote(note);
-  };
+  const handleGenerateNote = () => setGeneratedNote(generateNote(patient, noteOptions));
 
   const handleCopyNote = async () => {
-    try {
-      await navigator.clipboard.writeText(generatedNote);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = generatedNote;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    try { await navigator.clipboard.writeText(generatedNote); }
+    catch { const ta=document.createElement("textarea"); ta.value=generatedNote; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta); }
+    setCopied(true); setTimeout(()=>setCopied(false), 2000);
   };
 
   /* ── Patient List View ── */
@@ -598,39 +444,50 @@ export default function RoundingView() {
         <div style={S.header}>
           <div>
             <div style={S.headerTitle}>Rounding</div>
-            <div style={S.headerSub}>Internal Medicine · {new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</div>
+            <div style={S.headerSub}>Internal Medicine · {new Date().toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})}</div>
           </div>
-          <div style={{ ...S.badge(C.accentLight, C.accent), fontSize: 13, fontWeight: 700 }}>{patients.length} pts</div>
+          <div style={{ ...S.badge(C.accentLight, C.accent), fontSize:13, fontWeight:700 }}>{patients.length} pts</div>
         </div>
 
         <div style={S.body}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>
-            My Patients
-          </div>
+          <div style={{ fontSize:12, fontWeight:600, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.06em", marginBottom:10 }}>My Patients</div>
 
           {patients.map((p) => (
-            <div
-              key={p.id}
-              style={S.patientCard}
+            <div key={p.id} style={S.patientCard}
               onClick={() => { setSelectedId(p.id); setActiveTab("overview"); }}
-              onMouseEnter={(e) => { e.currentTarget.style.borderColor = C.accent; e.currentTarget.style.transform = "translateY(-1px)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.transform = "none"; }}
+              onMouseEnter={(e) => { e.currentTarget.style.borderColor=C.accent; e.currentTarget.style.transform="translateY(-1px)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.borderColor=C.border; e.currentTarget.style.transform="none"; }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
                 <div>
                   <div style={S.patientName}>{p.name}</div>
-                  <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>
-                    {p.age}{p.gender} · Rm {p.room} · Admit {p.admitDate}
-                  </div>
+                  <div style={{ fontSize:12, color:C.textMuted, marginTop:2 }}>{p.age}{p.gender} · Rm {p.room} · Admit {p.admitDate}</div>
                 </div>
-                <div style={{ ...S.badge(C.accentLight, C.accent) }}>{p.code}</div>
+                <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                  <div style={{ ...S.badge(C.accentLight, C.accent) }}>{p.code}</div>
+                  {confirmDischargeId === p.id ? (
+                    <div style={{ display:"flex", gap:4 }} onClick={(e)=>e.stopPropagation()}>
+                      <button style={{ ...S.btn("danger"), padding:"4px 10px", fontSize:11 }} onClick={() => handleDischarge(p.id)}>Confirm</button>
+                      <button style={{ ...S.btn("ghost"), padding:"4px 8px", fontSize:11 }} onClick={() => setConfirmDischargeId(null)}>Cancel</button>
+                    </div>
+                  ) : (
+                    <button
+                      style={{ ...S.btn("ghost"), color:C.danger, padding:"4px 8px", fontSize:11, display:"flex", alignItems:"center", gap:4 }}
+                      onClick={(e) => { e.stopPropagation(); setConfirmDischargeId(p.id); }}
+                      title="Discharge patient"
+                    >
+                      {Icons.discharge} DC
+                    </button>
+                  )}
+                </div>
               </div>
-              <div style={{ marginTop: 8 }}>
+              <div style={{ marginTop:8 }}>
                 <span style={S.badge(C.warningLight, C.warning)}>{p.dx}</span>
-                {p.assessments.filter((a) => a.status === "active").length > 0 && (
-                  <span style={S.badge(C.successLight, C.success)}>
-                    {p.assessments.filter((a) => a.status === "active").length} active problems
-                  </span>
+                {p.assessments.filter((a)=>a.status==="active").length > 0 && (
+                  <span style={S.badge(C.successLight, C.success)}>{p.assessments.filter((a)=>a.status==="active").length} active problems</span>
+                )}
+                {(p.tasks||[]).filter((t)=>!t.done).length > 0 && (
+                  <span style={S.badge(C.purpleLight, C.purple)}>{p.tasks.filter((t)=>!t.done).length} tasks pending</span>
                 )}
               </div>
             </div>
@@ -638,28 +495,23 @@ export default function RoundingView() {
         </div>
 
         <button style={S.fab} onClick={() => setShowAddPatient(true)} title="Add Patient">
-          <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
+          <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
         </button>
 
         <Modal show={showAddPatient} onClose={() => setShowAddPatient(false)} title="New Patient">
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <input style={S.input} placeholder="Full Name" value={newPatient.name} onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value })} />
-            <div style={{ display: "flex", gap: 10 }}>
-              <input style={{ ...S.input, flex: 1 }} placeholder="Age" type="number" value={newPatient.age} onChange={(e) => setNewPatient({ ...newPatient, age: e.target.value })} />
-              <select style={{ ...S.input, flex: 1 }} value={newPatient.gender} onChange={(e) => setNewPatient({ ...newPatient, gender: e.target.value })}>
-                <option value="M">Male</option>
-                <option value="F">Female</option>
+          <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+            <input style={S.input} placeholder="Full Name" value={newPatient.name} onChange={(e)=>setNewPatient({...newPatient,name:e.target.value})}/>
+            <div style={{ display:"flex", gap:10 }}>
+              <input style={{ ...S.input, flex:1 }} placeholder="Age" type="number" value={newPatient.age} onChange={(e)=>setNewPatient({...newPatient,age:e.target.value})}/>
+              <select style={{ ...S.input, flex:1 }} value={newPatient.gender} onChange={(e)=>setNewPatient({...newPatient,gender:e.target.value})}>
+                <option value="M">Male</option><option value="F">Female</option>
               </select>
-              <input style={{ ...S.input, flex: 1 }} placeholder="Room" value={newPatient.room} onChange={(e) => setNewPatient({ ...newPatient, room: e.target.value })} />
+              <input style={{ ...S.input, flex:1 }} placeholder="Room" value={newPatient.room} onChange={(e)=>setNewPatient({...newPatient,room:e.target.value})}/>
             </div>
-            <input style={S.input} placeholder="Admitting Diagnosis" value={newPatient.dx} onChange={(e) => setNewPatient({ ...newPatient, dx: e.target.value })} />
-            <input style={S.input} placeholder="PMH (comma separated)" value={newPatient.pmh} onChange={(e) => setNewPatient({ ...newPatient, pmh: e.target.value })} />
-            <input style={S.input} placeholder="Allergies (comma separated)" value={newPatient.allergies} onChange={(e) => setNewPatient({ ...newPatient, allergies: e.target.value })} />
-            <button style={S.btn("primary")} onClick={handleAddPatient} disabled={!newPatient.name}>
-              {Icons.plus} Add Patient
-            </button>
+            <input style={S.input} placeholder="Admitting Diagnosis" value={newPatient.dx} onChange={(e)=>setNewPatient({...newPatient,dx:e.target.value})}/>
+            <input style={S.input} placeholder="PMH (comma separated)" value={newPatient.pmh} onChange={(e)=>setNewPatient({...newPatient,pmh:e.target.value})}/>
+            <input style={S.input} placeholder="Allergies (comma separated)" value={newPatient.allergies} onChange={(e)=>setNewPatient({...newPatient,allergies:e.target.value})}/>
+            <button style={S.btn("primary")} onClick={handleAddPatient} disabled={!newPatient.name}>{Icons.plus} Add Patient</button>
           </div>
         </Modal>
       </div>
@@ -667,25 +519,26 @@ export default function RoundingView() {
   }
 
   /* ── Patient Detail View ── */
+  const patientLabKeys = patient.labs.length > 0
+    ? [...new Set(patient.labs.flatMap((l) => Object.keys(l).filter((k) => k !== "date")))]
+    : [];
+
   const tabs = [
-    { key: "overview", label: "Overview", icon: Icons.clipboard },
-    { key: "labs", label: "Labs", icon: Icons.lab },
-    { key: "plan", label: "A/P", icon: Icons.edit },
-    { key: "imaging", label: "Imaging", icon: Icons.image },
-    { key: "consults", label: "Consults", icon: Icons.users },
-    { key: "note", label: "Note", icon: Icons.note },
+    { key:"overview", label:"Overview", icon:Icons.clipboard },
+    { key:"tasks", label:"Tasks", icon:Icons.task },
+    { key:"labs", label:"Labs", icon:Icons.lab },
+    { key:"plan", label:"A/P", icon:Icons.edit },
+    { key:"abx", label:"Abx", icon:Icons.pill },
+    { key:"imaging", label:"Imaging", icon:Icons.image },
+    { key:"consults", label:"Consults", icon:Icons.users },
+    { key:"note", label:"Note", icon:Icons.note },
   ];
 
   return (
     <div style={S.app}>
       <div style={S.header}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <button
-            onClick={() => setSelectedId(null)}
-            style={{ background: "none", border: "none", color: "#fff", cursor: "pointer", padding: 4, display: "flex" }}
-          >
-            {Icons.back}
-          </button>
+        <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+          <button onClick={() => setSelectedId(null)} style={{ background:"none", border:"none", color:"#fff", cursor:"pointer", padding:4, display:"flex" }}>{Icons.back}</button>
           <div>
             <div style={S.headerTitle}>{patient.name}</div>
             <div style={S.headerSub}>{patient.age}{patient.gender} · Rm {patient.room} · Day {patient.labs.length}</div>
@@ -696,68 +549,129 @@ export default function RoundingView() {
 
       <div style={S.tabBar}>
         {tabs.map((t) => (
-          <button key={t.key} style={S.tab(activeTab === t.key)} onClick={() => setActiveTab(t.key)}>
+          <button key={t.key} style={S.tab(activeTab===t.key)} onClick={() => setActiveTab(t.key)}>
             {t.icon} {t.label}
           </button>
         ))}
       </div>
 
       <div style={S.body}>
+
+        {/* ── Overview ── */}
         {activeTab === "overview" && (
           <>
             <div style={S.section}>
               <div style={S.sectionTitle}>{Icons.clipboard} Patient Summary</div>
-              <div style={{ display: "grid", gap: 8 }}>
-                <div><span style={{ fontWeight: 600, color: C.textMuted }}>Dx:</span> {patient.dx}</div>
-                <div><span style={{ fontWeight: 600, color: C.textMuted }}>Admit:</span> {patient.admitDate}</div>
-                <div><span style={{ fontWeight: 600, color: C.textMuted }}>PMH:</span> {patient.pmh.join(", ")}</div>
-                <div><span style={{ fontWeight: 600, color: C.textMuted }}>Allergies:</span>{" "}
-                  {patient.allergies.map((a) => (
-                    <span key={a} style={S.badge(C.dangerLight, C.danger)}>{a}</span>
-                  ))}
+              <div style={{ display:"grid", gap:8 }}>
+                <div><span style={{ fontWeight:600, color:C.textMuted }}>Dx:</span> {patient.dx}</div>
+                <div><span style={{ fontWeight:600, color:C.textMuted }}>Admit:</span> {patient.admitDate}</div>
+                <div><span style={{ fontWeight:600, color:C.textMuted }}>PMH:</span> {patient.pmh.join(", ")}</div>
+                <div><span style={{ fontWeight:600, color:C.textMuted }}>Allergies:</span>{" "}
+                  {patient.allergies.map((a) => <span key={a} style={S.badge(C.dangerLight, C.danger)}>{a}</span>)}
                 </div>
               </div>
             </div>
             {patient.labs.length > 0 && (
               <div style={S.section}>
                 <div style={S.sectionTitle}>{Icons.lab} Latest Labs</div>
-                <LabTable labs={patient.labs} />
+                <LabTable labs={patient.labs}/>
+              </div>
+            )}
+            {(patient.antibiotics||[]).length > 0 && (
+              <div style={S.section}>
+                <div style={S.sectionTitle}>{Icons.pill} Antibiotics</div>
+                {patient.antibiotics.map((abx) => {
+                  const day = daysElapsed(abx.startDate);
+                  const pct = Math.min(100, (day/abx.targetDays)*100);
+                  const barColor = pct < 50 ? C.success : pct < 85 ? C.warning : C.danger;
+                  return (
+                    <div key={abx.id} style={{ marginBottom:12 }}>
+                      <div style={{ display:"flex", justifyContent:"space-between", fontSize:13, fontWeight:600, marginBottom:4 }}>
+                        <span>{abx.name}</span>
+                        <span style={{ color:barColor }}>Day {day} of {abx.targetDays}</span>
+                      </div>
+                      <div style={{ height:8, background:C.border, borderRadius:4, overflow:"hidden" }}>
+                        <div style={{ width:`${pct}%`, height:"100%", background:barColor, borderRadius:4, transition:"width 0.3s" }}/>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
             <div style={S.section}>
-              <div style={S.sectionTitle}>{Icons.edit} Active Problems ({patient.assessments.filter(a => a.status === "active").length})</div>
-              {patient.assessments.filter(a => a.status === "active").map((a) => (
-                <div key={a.id} style={{ padding: "8px 0", borderBottom: `1px solid ${C.border}` }}>
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>{a.problem}</div>
-                  <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>{a.plan}</div>
+              <div style={S.sectionTitle}>{Icons.edit} Active Problems ({patient.assessments.filter(a=>a.status==="active").length})</div>
+              {patient.assessments.filter(a=>a.status==="active").map((a) => (
+                <div key={a.id} style={{ padding:"8px 0", borderBottom:`1px solid ${C.border}` }}>
+                  <div style={{ fontWeight:700, fontSize:13 }}>{a.problem}</div>
+                  <div style={{ fontSize:12, color:C.textMuted, marginTop:2 }}>{a.plan}</div>
                 </div>
               ))}
             </div>
           </>
         )}
 
+        {/* ── Tasks ── */}
+        {activeTab === "tasks" && (
+          <>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+              <div style={{ fontSize:13, fontWeight:700, color:C.textMuted }}>
+                {(patient.tasks||[]).filter(t=>!t.done).length} PENDING · {(patient.tasks||[]).filter(t=>t.done).length} DONE
+              </div>
+              <div style={{ display:"flex", gap:6 }}>
+                <button style={{ ...S.btn("ghost"), fontSize:11, padding:"4px 8px", color:C.textMuted }} onClick={resetTasks}>Reset All</button>
+                <button style={S.btn("secondary")} onClick={() => setShowQuickTasks(!showQuickTasks)}>{Icons.plus} Quick Add</button>
+                <button style={S.btn("secondary")} onClick={() => setShowAddTask(true)}>{Icons.plus} Custom</button>
+              </div>
+            </div>
+
+            {showQuickTasks && (
+              <div style={{ ...S.section, marginBottom:12 }}>
+                <div style={{ fontSize:12, fontWeight:700, color:C.textMuted, marginBottom:8 }}>COMMON TASKS</div>
+                <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
+                  {QUICK_TASKS.map((t) => (
+                    <button key={t} style={{ ...S.btn("secondary"), padding:"5px 10px", fontSize:11 }} onClick={() => handleAddTask(t)}>{t}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(patient.tasks||[]).length === 0 && (
+              <div style={{ ...S.section, color:C.textMuted, textAlign:"center" }}>No tasks yet — use Quick Add to get started</div>
+            )}
+
+            {(patient.tasks||[]).map((t) => (
+              <div key={t.id} style={{ ...S.section, padding:"12px 16px", display:"flex", alignItems:"center", gap:12,
+                opacity: t.done ? 0.6 : 1, borderLeft:`4px solid ${t.done ? C.textMuted : C.purple}` }}>
+                <input type="checkbox" checked={t.done} onChange={() => toggleTask(t.id)}
+                  style={{ width:18, height:18, accentColor:C.accent, cursor:"pointer", flexShrink:0 }}/>
+                <span style={{ flex:1, fontSize:13, fontWeight:500, textDecoration:t.done?"line-through":"none", color:t.done?C.textMuted:C.text }}>{t.text}</span>
+                <button style={{ ...S.btn("ghost"), color:C.danger, padding:"4px 6px" }} onClick={() => deleteTask(t.id)}>{Icons.trash}</button>
+              </div>
+            ))}
+          </>
+        )}
+
+        {/* ── Labs ── */}
         {activeTab === "labs" && (
           <>
             <div style={S.section}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
                 <div style={S.sectionTitle}>{Icons.lab} Lab Trends</div>
                 <button style={S.btn("secondary")} onClick={() => setShowAddLab(true)}>{Icons.plus} Add Labs</button>
               </div>
-              {Object.keys(LAB_GROUPS).map((group) => (
-                <LabTrendsChart key={group} labs={patient.labs} group={group} />
-              ))}
+              {Object.keys(LAB_GROUPS).map((group) => <LabTrendsChart key={group} labs={patient.labs} group={group}/>)}
             </div>
             <div style={S.section}>
               <div style={S.sectionTitle}>Latest Values</div>
-              <LabTable labs={patient.labs} />
+              <LabTable labs={patient.labs}/>
             </div>
             {patient.cultures.length > 0 && (
               <div style={S.section}>
                 <div style={S.sectionTitle}>Cultures</div>
-                {patient.cultures.map((c, i) => (
-                  <div key={i} style={{ padding: "8px 0", borderBottom: i < patient.cultures.length - 1 ? `1px solid ${C.border}` : "none" }}>
-                    <div style={{ fontWeight: 600, fontSize: 12 }}>[{c.date}] {c.type}</div>
-                    <div style={{ fontSize: 12, color: C.textMuted }}>{c.result}</div>
+                {patient.cultures.map((c,i) => (
+                  <div key={i} style={{ padding:"8px 0", borderBottom:i<patient.cultures.length-1?`1px solid ${C.border}`:"none" }}>
+                    <div style={{ fontWeight:600, fontSize:12 }}>[{c.date}] {c.type}</div>
+                    <div style={{ fontSize:12, color:C.textMuted }}>{c.result}</div>
                   </div>
                 ))}
               </div>
@@ -765,31 +679,66 @@ export default function RoundingView() {
           </>
         )}
 
+        {/* ── A/P ── */}
         {activeTab === "plan" && (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: C.textMuted }}>
-                {patient.assessments.length} PROBLEM{patient.assessments.length !== 1 ? "S" : ""}
-              </div>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+              <div style={{ fontSize:13, fontWeight:700, color:C.textMuted }}>{patient.assessments.length} PROBLEM{patient.assessments.length!==1?"S":""}</div>
               <button style={S.btn("secondary")} onClick={() => setShowAddAssessment(true)}>{Icons.plus} Add Problem</button>
             </div>
             {patient.assessments.map((a) => (
-              <div key={a.id} style={{ ...S.section, borderLeft: `4px solid ${a.status === "active" ? C.success : a.status === "pending" ? C.warning : C.textMuted}` }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <div style={S.statusDot(a.status)} />
-                      <span style={{ fontWeight: 700, fontSize: 14 }}>{a.problem}</span>
+              <div key={a.id} style={{ ...S.section, borderLeft:`4px solid ${a.status==="active"?C.success:a.status==="pending"?C.warning:C.textMuted}` }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+                  <div style={{ flex:1 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
+                      <div style={S.statusDot(a.status)}/>
+                      <span style={{ fontWeight:700, fontSize:14 }}>{a.problem}</span>
                       <span style={S.badge(
-                        a.status === "active" ? C.successLight : a.status === "pending" ? C.warningLight : C.bg,
-                        a.status === "active" ? C.success : a.status === "pending" ? C.warning : C.textMuted
+                        a.status==="active"?C.successLight:a.status==="pending"?C.warningLight:C.bg,
+                        a.status==="active"?C.success:a.status==="pending"?C.warning:C.textMuted
                       )}>{a.status}</span>
+                      <button
+                        style={{ ...S.btn("ghost"), padding:"2px 8px", fontSize:11, display:"flex", alignItems:"center", gap:4,
+                          background: linkLabsForAssess===a.id ? C.purpleLight : "transparent",
+                          color: linkLabsForAssess===a.id ? C.purple : C.textMuted }}
+                        onClick={() => setLinkLabsForAssess(linkLabsForAssess===a.id ? null : a.id)}
+                      >
+                        {Icons.link} {(a.linkedLabs||[]).length > 0 ? `${a.linkedLabs.length} labs` : "Link labs"}
+                      </button>
                     </div>
-                    <div style={{ fontSize: 13, color: C.textMuted, marginTop: 6, lineHeight: 1.6 }}>{a.plan}</div>
+                    <div style={{ fontSize:13, color:C.textMuted, marginTop:6, lineHeight:1.6 }}>{a.plan}</div>
+
+                    {linkLabsForAssess === a.id && patientLabKeys.length > 0 && (
+                      <div style={{ marginTop:10, padding:10, background:C.purpleLight, borderRadius:10, display:"flex", flexWrap:"wrap", gap:8 }}>
+                        <div style={{ width:"100%", fontSize:11, fontWeight:700, color:C.purple, marginBottom:4 }}>SELECT LABS TO LINK TO THIS PROBLEM</div>
+                        {patientLabKeys.map((k) => (
+                          <label key={k} style={{ display:"flex", alignItems:"center", gap:5, fontSize:12, cursor:"pointer", fontWeight:600 }}>
+                            <input type="checkbox" checked={(a.linkedLabs||[]).includes(k)} onChange={() => toggleLabLink(a.id, k)}
+                              style={{ accentColor:C.purple }}/>
+                            {k.toUpperCase()}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+
+                    {linkLabsForAssess !== a.id && (a.linkedLabs||[]).length > 0 && patient.labs.length > 0 && (
+                      <div style={{ marginTop:8, display:"flex", flexWrap:"wrap", gap:6 }}>
+                        {a.linkedLabs.map((k) => {
+                          const v = patient.labs[patient.labs.length-1][k];
+                          const prev = patient.labs.length>1 ? patient.labs[patient.labs.length-2][k] : null;
+                          const arrow = prev!=null ? (v>prev?"↑":v<prev?"↓":"→") : "";
+                          return v!=null ? (
+                            <span key={k} style={{ ...S.badge(C.purpleLight, C.purple), fontSize:12 }}>
+                              {k.toUpperCase()} {v}{arrow}
+                            </span>
+                          ) : null;
+                        })}
+                      </div>
+                    )}
                   </div>
-                  <div style={{ display: "flex", gap: 4, marginLeft: 8 }}>
+                  <div style={{ display:"flex", gap:4, marginLeft:8 }}>
                     <button style={S.btn("ghost")} onClick={() => toggleAssessmentStatus(a.id)} title="Toggle status">{Icons.check}</button>
-                    <button style={{ ...S.btn("ghost"), color: C.danger }} onClick={() => deleteAssessment(a.id)} title="Delete">{Icons.trash}</button>
+                    <button style={{ ...S.btn("ghost"), color:C.danger }} onClick={() => deleteAssessment(a.id)} title="Delete">{Icons.trash}</button>
                   </div>
                 </div>
               </div>
@@ -797,67 +746,106 @@ export default function RoundingView() {
           </>
         )}
 
+        {/* ── Abx ── */}
+        {activeTab === "abx" && (
+          <>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+              <div style={{ fontSize:13, fontWeight:700, color:C.textMuted }}>ANTIBIOTIC TRACKER</div>
+              <button style={S.btn("secondary")} onClick={() => setShowAddAbx(true)}>{Icons.plus} Add Antibiotic</button>
+            </div>
+
+            {(patient.antibiotics||[]).length === 0 && (
+              <div style={{ ...S.section, color:C.textMuted, textAlign:"center" }}>No antibiotics logged yet</div>
+            )}
+
+            {(patient.antibiotics||[]).map((abx) => {
+              const day = daysElapsed(abx.startDate);
+              const pct = Math.min(100, (day/abx.targetDays)*100);
+              const barColor = pct < 50 ? C.success : pct < 85 ? C.warning : C.danger;
+              const remaining = abx.targetDays - day;
+              return (
+                <div key={abx.id} style={S.section}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+                    <div style={{ flex:1 }}>
+                      <div style={{ fontWeight:700, fontSize:15, marginBottom:4 }}>{abx.name}</div>
+                      <div style={{ fontSize:12, color:C.textMuted, marginBottom:10 }}>Started {abx.startDate} · Target {abx.targetDays} days</div>
+                      <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, fontWeight:700, marginBottom:6 }}>
+                        <span style={{ color:barColor }}>Day {day} of {abx.targetDays}</span>
+                        <span style={{ color: remaining>=0 ? C.textMuted : C.danger }}>
+                          {remaining > 0 ? `${remaining} days remaining` : remaining === 0 ? "Last day" : `${Math.abs(remaining)} days over`}
+                        </span>
+                      </div>
+                      <div style={{ height:12, background:C.border, borderRadius:6, overflow:"hidden" }}>
+                        <div style={{ width:`${pct}%`, height:"100%", background:barColor, borderRadius:6, transition:"width 0.3s", display:"flex", alignItems:"center", justifyContent:"center" }}>
+                          {pct > 20 && <span style={{ fontSize:9, color:"#fff", fontWeight:700 }}>{Math.round(pct)}%</span>}
+                        </div>
+                      </div>
+                    </div>
+                    <button style={{ ...S.btn("ghost"), color:C.danger, marginLeft:12 }} onClick={() => deleteAbx(abx.id)}>{Icons.trash}</button>
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
+
+        {/* ── Imaging ── */}
         {activeTab === "imaging" && (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: C.textMuted }}>IMAGING</div>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+              <div style={{ fontSize:13, fontWeight:700, color:C.textMuted }}>IMAGING</div>
               <button style={S.btn("secondary")} onClick={() => setShowAddImaging(true)}>{Icons.plus} Add Imaging</button>
             </div>
-            {patient.imaging.length === 0 && <div style={{ ...S.section, color: C.textMuted, textAlign: "center" }}>No imaging logged yet</div>}
-            {patient.imaging.map((img, i) => (
+            {patient.imaging.length === 0 && <div style={{ ...S.section, color:C.textMuted, textAlign:"center" }}>No imaging logged yet</div>}
+            {patient.imaging.map((img,i) => (
               <div key={i} style={S.section}>
-                <div style={{ fontWeight: 600, fontSize: 12, color: C.textMuted, marginBottom: 4 }}>[{img.date}] {img.type}</div>
-                <div style={{ fontSize: 13 }}>{img.conclusion}</div>
+                <div style={{ fontWeight:600, fontSize:12, color:C.textMuted, marginBottom:4 }}>[{img.date}] {img.type}</div>
+                <div style={{ fontSize:13 }}>{img.conclusion}</div>
               </div>
             ))}
           </>
         )}
 
+        {/* ── Consults ── */}
         {activeTab === "consults" && (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: C.textMuted }}>CONSULTATIONS</div>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+              <div style={{ fontSize:13, fontWeight:700, color:C.textMuted }}>CONSULTATIONS</div>
               <button style={S.btn("secondary")} onClick={() => setShowAddConsult(true)}>{Icons.plus} Add Consult</button>
             </div>
-            {patient.consults.length === 0 && <div style={{ ...S.section, color: C.textMuted, textAlign: "center" }}>No consults logged yet</div>}
-            {patient.consults.map((c, i) => (
+            {patient.consults.length === 0 && <div style={{ ...S.section, color:C.textMuted, textAlign:"center" }}>No consults logged yet</div>}
+            {patient.consults.map((c,i) => (
               <div key={i} style={S.section}>
-                <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>{c.specialty}</div>
-                <div style={{ fontSize: 12, color: C.textMuted, marginBottom: 4 }}>{c.date}</div>
-                <div style={{ fontSize: 13 }}>{c.note}</div>
+                <div style={{ fontWeight:700, fontSize:13, marginBottom:4 }}>{c.specialty}</div>
+                <div style={{ fontSize:12, color:C.textMuted, marginBottom:4 }}>{c.date}</div>
+                <div style={{ fontSize:13 }}>{c.note}</div>
               </div>
             ))}
           </>
         )}
 
+        {/* ── Note ── */}
         {activeTab === "note" && (
           <>
             <div style={S.section}>
               <div style={S.sectionTitle}>{Icons.note} Note Options</div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
-                {Object.entries(noteOptions).map(([key, val]) => (
-                  <label key={key} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={val}
-                      onChange={() => setNoteOptions((o) => ({ ...o, [key]: !o[key] }))}
-                    />
-                    {key.replace("show", "").replace(/([A-Z])/g, " $1").trim()}
+              <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginBottom:16 }}>
+                {Object.entries(noteOptions).map(([key,val]) => (
+                  <label key={key} style={{ display:"flex", alignItems:"center", gap:6, fontSize:12, cursor:"pointer" }}>
+                    <input type="checkbox" checked={val} onChange={() => setNoteOptions((o) => ({ ...o, [key]:!o[key] }))}/>
+                    {key.replace("show","").replace(/([A-Z])/g," $1").trim()}
                   </label>
                 ))}
               </div>
-              <button style={{ ...S.btn("primary"), width: "100%", justifyContent: "center" }} onClick={handleGenerateNote}>
+              <button style={{ ...S.btn("primary"), width:"100%", justifyContent:"center" }} onClick={handleGenerateNote}>
                 {Icons.note} Generate Note
               </button>
             </div>
-
             {generatedNote && (
               <div style={S.section}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
                   <div style={S.sectionTitle}>Generated Note</div>
-                  <button style={S.btn("secondary")} onClick={handleCopyNote}>
-                    {Icons.copy} {copied ? "Copied!" : "Copy"}
-                  </button>
+                  <button style={S.btn("secondary")} onClick={handleCopyNote}>{Icons.copy} {copied?"Copied!":"Copy"}</button>
                 </div>
                 <div style={S.noteBox}>{generatedNote}</div>
               </div>
@@ -868,68 +856,71 @@ export default function RoundingView() {
 
       {/* Add Labs Modal */}
       <Modal show={showAddLab} onClose={() => setShowAddLab(false)} title="Add Lab Values">
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          {["wbc", "hgb", "plt", "na", "k", "cr", "bun", "glucose", "lactate", "lipase"].map((key) => (
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+          {["wbc","hgb","plt","na","k","cr","bun","glucose","lactate","lipase"].map((key) => (
             <div key={key}>
-              <label style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, textTransform: "uppercase" }}>{key}</label>
-              <input
-                style={S.input}
-                type="number"
-                step="any"
-                placeholder="—"
-                value={newLab[key] || ""}
-                onChange={(e) => setNewLab({ ...newLab, [key]: e.target.value })}
-              />
+              <label style={{ fontSize:11, fontWeight:600, color:C.textMuted, textTransform:"uppercase" }}>{key}</label>
+              <input style={S.input} type="number" step="any" placeholder="—" value={newLab[key]||""} onChange={(e)=>setNewLab({...newLab,[key]:e.target.value})}/>
             </div>
           ))}
         </div>
-        <button style={{ ...S.btn("primary"), width: "100%", justifyContent: "center", marginTop: 14 }} onClick={handleAddLab}>
-          {Icons.plus} Save Labs
-        </button>
+        <button style={{ ...S.btn("primary"), width:"100%", justifyContent:"center", marginTop:14 }} onClick={handleAddLab}>{Icons.plus} Save Labs</button>
       </Modal>
 
       {/* Add Assessment Modal */}
       <Modal show={showAddAssessment} onClose={() => setShowAddAssessment(false)} title="Add Problem">
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <input style={S.input} placeholder="Problem (e.g. AKI, Sepsis)" value={newAssessment.problem} onChange={(e) => setNewAssessment({ ...newAssessment, problem: e.target.value })} />
-          <textarea style={S.textarea} placeholder="Plan / treatment details" value={newAssessment.plan} onChange={(e) => setNewAssessment({ ...newAssessment, plan: e.target.value })} />
-          <button style={S.btn("primary")} onClick={handleAddAssessment} disabled={!newAssessment.problem}>
-            {Icons.plus} Add Problem
-          </button>
+        <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+          <input style={S.input} placeholder="Problem (e.g. AKI, Sepsis)" value={newAssessment.problem} onChange={(e)=>setNewAssessment({...newAssessment,problem:e.target.value})}/>
+          <textarea style={S.textarea} placeholder="Plan / treatment details" value={newAssessment.plan} onChange={(e)=>setNewAssessment({...newAssessment,plan:e.target.value})}/>
+          <button style={S.btn("primary")} onClick={handleAddAssessment} disabled={!newAssessment.problem}>{Icons.plus} Add Problem</button>
         </div>
       </Modal>
 
       {/* Add Imaging Modal */}
       <Modal show={showAddImaging} onClose={() => setShowAddImaging(false)} title="Add Imaging">
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <select style={S.input} value={newImaging.type} onChange={(e) => setNewImaging({ ...newImaging, type: e.target.value })}>
+        <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+          <select style={S.input} value={newImaging.type} onChange={(e)=>setNewImaging({...newImaging,type:e.target.value})}>
             <option value="">Select Type</option>
-            <option>CXR</option>
-            <option>CT Chest</option>
-            <option>CT Abdomen</option>
-            <option>CT Head</option>
-            <option>MRI Brain</option>
-            <option>MRI Spine</option>
-            <option>US Abdomen</option>
-            <option>US Doppler</option>
-            <option>Echo</option>
-            <option>Other</option>
+            {["CXR","CT Chest","CT Abdomen","CT Head","MRI Brain","MRI Spine","US Abdomen","US Doppler","Echo","Other"].map(t=><option key={t}>{t}</option>)}
           </select>
-          <textarea style={S.textarea} placeholder="Conclusion / key findings" value={newImaging.conclusion} onChange={(e) => setNewImaging({ ...newImaging, conclusion: e.target.value })} />
-          <button style={S.btn("primary")} onClick={handleAddImaging} disabled={!newImaging.type}>
-            {Icons.plus} Add Imaging
-          </button>
+          <textarea style={S.textarea} placeholder="Conclusion / key findings" value={newImaging.conclusion} onChange={(e)=>setNewImaging({...newImaging,conclusion:e.target.value})}/>
+          <button style={S.btn("primary")} onClick={handleAddImaging} disabled={!newImaging.type}>{Icons.plus} Add Imaging</button>
         </div>
       </Modal>
 
       {/* Add Consult Modal */}
       <Modal show={showAddConsult} onClose={() => setShowAddConsult(false)} title="Add Consultation">
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <input style={S.input} placeholder="Specialty (e.g. Cardiology)" value={newConsult.specialty} onChange={(e) => setNewConsult({ ...newConsult, specialty: e.target.value })} />
-          <textarea style={S.textarea} placeholder="Consultant recommendations / notes" value={newConsult.note} onChange={(e) => setNewConsult({ ...newConsult, note: e.target.value })} />
-          <button style={S.btn("primary")} onClick={handleAddConsult} disabled={!newConsult.specialty}>
-            {Icons.plus} Add Consultation
-          </button>
+        <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+          <input style={S.input} placeholder="Specialty (e.g. Cardiology)" value={newConsult.specialty} onChange={(e)=>setNewConsult({...newConsult,specialty:e.target.value})}/>
+          <textarea style={S.textarea} placeholder="Consultant recommendations / notes" value={newConsult.note} onChange={(e)=>setNewConsult({...newConsult,note:e.target.value})}/>
+          <button style={S.btn("primary")} onClick={handleAddConsult} disabled={!newConsult.specialty}>{Icons.plus} Add Consultation</button>
+        </div>
+      </Modal>
+
+      {/* Add Task Modal */}
+      <Modal show={showAddTask} onClose={() => setShowAddTask(false)} title="Add Custom Task">
+        <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+          <input style={S.input} placeholder="e.g. Remove foley, Call family" value={newTaskText} onChange={(e)=>setNewTaskText(e.target.value)}
+            onKeyDown={(e) => { if (e.key==="Enter") handleAddTask(newTaskText); }}/>
+          <button style={S.btn("primary")} onClick={() => handleAddTask(newTaskText)} disabled={!newTaskText.trim()}>{Icons.plus} Add Task</button>
+        </div>
+      </Modal>
+
+      {/* Add Antibiotic Modal */}
+      <Modal show={showAddAbx} onClose={() => setShowAddAbx(false)} title="Add Antibiotic">
+        <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+          <input style={S.input} placeholder="e.g. Vancomycin 1g IV q12h" value={newAbx.name} onChange={(e)=>setNewAbx({...newAbx,name:e.target.value})}/>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+            <div>
+              <label style={{ fontSize:11, fontWeight:600, color:C.textMuted, display:"block", marginBottom:4 }}>START DATE</label>
+              <input style={S.input} type="date" value={newAbx.startDate} onChange={(e)=>setNewAbx({...newAbx,startDate:e.target.value})}/>
+            </div>
+            <div>
+              <label style={{ fontSize:11, fontWeight:600, color:C.textMuted, display:"block", marginBottom:4 }}>TARGET DAYS</label>
+              <input style={S.input} type="number" min="1" placeholder="7" value={newAbx.targetDays} onChange={(e)=>setNewAbx({...newAbx,targetDays:e.target.value})}/>
+            </div>
+          </div>
+          <button style={S.btn("primary")} onClick={handleAddAbx} disabled={!newAbx.name||!newAbx.targetDays}>{Icons.plus} Add Antibiotic</button>
         </div>
       </Modal>
     </div>
