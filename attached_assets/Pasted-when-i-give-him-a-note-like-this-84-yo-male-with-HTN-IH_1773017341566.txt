@@ -1,0 +1,76 @@
+when i give him a note like this 
+
+84 yo male with HTN, IHD s/p PCI, right kidney stone, prostatic CA s/p surgery/RT/hormones, recent LLE DVT
+
+
+the final note is 
+
+PRESENTATION :
+No fever , night sweating , loss of weight , loss of appetite
+No SOB , cough , chest pain , palpitation
+No abdominal pain , N/V , change in bowel habits
+No dysuria or change of urine color
+No LOC , convulsion , weakness , dysphagia
+No history of surgeries or blood transfusion
+Not known to have allergies
+> Upon assessment:
+Patient seen conscious , alert , oriented , GCS 15/15
+Vital signs:
+BP:    P:    O2SAT:  on RA
+Chest: EBAE , no added sounds
+CVS: S1,S2 , no murmur
+Abdomen: soft and lax , no tenderness , no distention
+CNS: normal power in all limbs 5/5 , normal tone , normal coordination , intact visual field
+L.L: no L.L edema , no signs of DVT
+VBG: PH:    PCO2:    HCO3:    Lactate: 
+> Investigation:
+WBC:    Hb:    PLT: 
+Na:    K:    BUN:    Cr: 
+Albumin: 
+Bilirubin T:  , D: 
+AST: 
+ALT: 
+Amylase: 
+Troponin:  , CK-MB:  , CK-CPK: 
+PTT:  , PT:  , INR: 
+ECG: 
+Chest X-ray: 
+CT Head: 
+> Impression:
+84 yo male with HTN, IHD s/p PCI, right kidney stone, prostatic CA s/p surgery/RT/hormones, recent LLE DVT
+> Plan:
+see nursing task
+
+which is good 
+because i told 
+good but make the final note like this
+PRESENTATION :
+No fever , night sweating , loss of weight, loss of appetite No SOB , cough , chest pain , palpitation No abdominal pain , N/V , change in bowel habits No dysuria or change of urine color No LOC , convulsion, weakness, dysphagia
+No history of surgeries or blood transfusion Not known to have allergies
+Upon assessment: Patient seen conscious , alert, oriented, GCS 15/15 Vital signs: BP: P: O2SAT: on RA Chest: EBAE , no added sounds CVS: S1,S2 , no murmur Abdomen: soft and lax , no tenderness , no distention CNS: normal power in all limbs 5/5. normal tone , normal coordination, intact visual field. L.L: no L.L edema , no signs of DVT VBG: PH: PCO2: HCO3: lactate:
+Investigation: WBC: Hb: PLT: Na: K: BUN: Cr: Albumin: Bilirubin T: , D: AST: ALT: Amylase: Troponin: , CK-MB: , CK-CPK: PTT:, PT:, INR:
+ECG:
+Chest X-ray:
+CT Head
+Impression
+Plan: see nursing task
+anything didnt mention keep it like negetive like this No fever , night sweating , loss of weight, loss of appetite No SOB , cough , chest pain , palpitation No abdominal pain , N/V , change in bowel habits No dysuria or change of urine color No LOC , convulsion, weakness, dysphagia
+
+
+his anser is 
+
+Done. The AI prompt has been updated to follow your exact format. Here's what it now produces:
+* PRESENTATION — all 5 symptom lines always appear, with unmentioned symptoms automatically written as negatives ("No fever, night sweating…"), and mentioned positives shown as "✦" lines above
+* Default exam findings pre-filled (EBAE, S1/S2, soft abdomen, etc.) — only overridden if you mention something abnormal
+* All lab fields present and blank when not given — no underscores or N/A
+* Plan always says "see nursing task"
+Just paste your raw info (e.g., "58M, fever 38.5 for 2 days, cough productive, WBC 18, CXR right lower lobe consolidation, SpO2 91%") and the note will fill in exactly like your template.
+
+
+but the problem the 
+
+```
+PRESENTATION :
+```
+
+still empty and imprettion i want give me top 3 dx

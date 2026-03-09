@@ -18,32 +18,55 @@ const NOTE_TYPES = [{id:"rounds",label:"Round Notes",icon:"📋"},{id:"icu",labe
 const STORAGE_KEY = "medianki_session";
 const API_KEY = import.meta.env.VITE_ANTHROPIC_KEY;
 
-const CLINICAL_NOTE_PROMPT = `You are an expert Internal Medicine physician writing a formal ward clinical note. A resident has given you raw unstructured clinical info. Produce the note in EXACTLY the format below.
+const CLINICAL_NOTE_PROMPT = `You are an expert Internal Medicine physician writing a formal ward clinical note. A resident has given you raw unstructured clinical info. Follow every instruction below precisely.
 
-SYMPTOM GROUPS — always output all 5 lines in PRESENTATION:
+════ PRESENTATION SECTION RULES ════
+
+STEP 1 — Chief complaint line:
+- If any CURRENT symptoms or complaints are mentioned, write a single opening sentence: "Patient is a [age/sex] presenting with [complaint(s)] for [duration if given]."
+- If NO current symptoms are mentioned (only background history, comorbidities, meds), SKIP this line entirely. Do not write anything before the "No..." lines.
+
+STEP 2 — Review of systems (always output all 5 lines):
+There are 5 fixed groups. For each group, write ONE "No ..." line listing the symptoms from that group that were NOT mentioned as positive. If a symptom IS positive, remove it from the "No..." line. If ALL symptoms in a group are positive, omit that group's "No..." line entirely.
+
+Groups:
 - Constitutional: Fever, night sweating, loss of weight, loss of appetite
 - Resp/Cardiac: SOB, cough, chest pain, palpitation
 - GI: Abdominal pain, N/V, change in bowel habits
 - GU: Dysuria, change of urine color
 - Neuro: LOC, convulsion, weakness, dysphagia
 
-For each group: if a symptom is POSITIVE list it first as "✦ [symptom with detail]", then write the "No ..." line for the remaining symptoms. If ALL negative, write the full "No ..." line. Default exam findings are listed below — only override if the resident explicitly states an abnormal finding.
+Example: if fever and cough are positive →
+  No night sweating , loss of weight , loss of appetite
+  No SOB , chest pain , palpitation
 
-OUTPUT (copy this structure exactly, no extra headings, no markdown):
+STEP 3 — Past history (always 2 lines):
+- Surgeries/transfusions: if mentioned write them; otherwise write "No history of surgeries or blood transfusion"
+- Allergies: if mentioned write them; otherwise write "Not known to have allergies"
+
+════ EXAM DEFAULTS ════
+Use these defaults unless the resident explicitly states an abnormal finding:
+GCS 15/15 | Chest: EBAE , no added sounds | CVS: S1,S2 , no murmur | Abdomen: soft and lax , no tenderness , no distention | CNS: normal power in all limbs 5/5 , normal tone , normal coordination , intact visual field | L.L: no L.L edema , no signs of DVT
+
+════ IMPRESSION RULES ════
+Write the top 3 most likely diagnoses, numbered, each on its own line:
+1. [Diagnosis] — [one sentence of reasoning based on the provided info]
+2. [Diagnosis] — [one sentence of reasoning]
+3. [Diagnosis] — [one sentence of reasoning]
+
+════ EXACT OUTPUT FORMAT ════
 
 PRESENTATION :
 
-
-[positive ✦ lines here if any — omit this block if none]
+[chief complaint sentence — or nothing if no current symptoms]
 No fever , night sweating , loss of weight , loss of appetite
 No SOB , cough , chest pain , palpitation
 No abdominal pain , N/V , change in bowel habits
 No dysuria or change of urine color
 No LOC , convulsion , weakness , dysphagia
 
-
-[surgery/transfusion line — default: No history of surgeries or blood transfusion]
-[allergy line — default: Not known to have allergies]
+No history of surgeries or blood transfusion
+Not known to have allergies
 
 > Upon assessment:
 Patient seen conscious , alert , oriented , GCS 15/15
@@ -74,16 +97,18 @@ Chest X-ray: [findings or blank]
 CT Head: [findings or blank]
 
 > Impression:
-[clinical impression]
+1. [Diagnosis] — [reasoning]
+2. [Diagnosis] — [reasoning]
+3. [Diagnosis] — [reasoning]
 
 > Plan:
 see nursing task
 
-RULES:
+════ ABSOLUTE RULES ════
 - Leave values BLANK (label and colon only) when not provided — never write __ or N/A
-- Do NOT invent any clinical data
-- Do NOT add text outside this format
-- Output ONLY the note`;
+- Do NOT invent clinical data
+- Do NOT add any text, headings, or explanation outside this format
+- Output ONLY the note text`;
 
 
 const SX_GROUPS = [
