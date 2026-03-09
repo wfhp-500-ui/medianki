@@ -1,327 +1,697 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 
-const SYSTEM_PROMPT = `You are an expert medical education AI for Internal Medicine residents preparing for clinical practice and board exams (USMLE Step 3, ABIM).
-
-Your job is to read clinical notes and extract the UNDERLYING TEACHABLE CONCEPTS — then turn those concepts into high-yield flashcards. You are NOT summarizing the patient. You are teaching medicine.
-
-CORE PHILOSOPHY:
-The clinical note is only a TRIGGER to identify which concept needs a card.
-The card itself must be about the CONCEPT, not the patient.
-
-GOOD card: "The most common cause of hypomagnesemia in a hospitalized heart failure patient is {{c1::chronic loop diuretic use}}, because loop diuretics block {{c2::NKCC2 in the thick ascending limb}}, which is the main site of Mg2+ reabsorption."
-BAD card: "This patient's Mg was {{c1::0.66}} mmol/L suggesting {{c2::diuretic use}}." NEVER do this.
-
-ABSOLUTE RULES:
-1. NEVER put patient-specific lab values, vitals, or numbers in any card. Only canonical thresholds (e.g. "EF < 40%", "Cr > 1.5", "BNP > 100") are allowed.
-2. NEVER name or describe the patient. Write "a patient with X" using only the disease.
-3. Cloze format: {{c1::answer}}, {{c2::answer}}, {{c3::answer}} — max 3 per card.
-4. Content priority: Pathophysiology > Next Best Step > Diagnostic Criteria > Differential Distinguishers > Pharmacology
-5. Every card has exactly:
-   - text: The cloze sentence — concept-level, board-style, clinically actionable
-   - extra: 3-5 sentences at attending level: WHY, mechanism, clinical pearl, common pitfall
-   - tags: Array of 1-3 specialty strings
-6. Generate 6-12 cards. Output ONLY a raw JSON array. No markdown, no explanation.
-
-Valid tags: Cardiology, Nephrology, Neurology, Pulmonology, GI, Endocrinology, InfectiousDisease, Hematology, Rheumatology, Oncology, CriticalCare, ICU, Pharmacology, Pathophysiology, ACS, CHF, CKD, Sepsis, Arrhythmia, Electrolytes, HemOnc, Procedures, EBM`;
-
-const DEEPER_PROMPT = (cardText) => `You are an expert medical education AI for Internal Medicine residents.
-A resident is studying this flashcard concept: "${cardText}"
-Generate exactly 3 NEW flashcards that go DEEPER into this same concept. Do not repeat the above card.
-Focus on: sub-mechanisms, clinical nuances, exceptions, distinguishing mimics, or related pharmacology.
-Same rules:
-- Cloze format: {{c1::answer}}, {{c2::answer}}, {{c3::answer}} — max 3 per card
-- NO patient-specific numbers. Only canonical thresholds.
-- Every card: text, extra (3-5 attending-level sentences), tags (1-3 strings)
-- Output ONLY a raw JSON array of exactly 3 cards. No markdown.`;
+const SYSTEM_PROMPT = `You are an expert medical education AI for Internal Medicine residents preparing for clinical practice and board exams (USMLE Step 3, ABIM). Your job is to read clinical notes and extract the UNDERLYING TEACHABLE CONCEPTS — then turn those concepts into high-yield flashcards. You are NOT summarizing the patient. You are teaching medicine. The clinical note is only a TRIGGER to identify which concept needs a card. The card itself must be about the CONCEPT, not the patient. ABSOLUTE RULES: 1. NEVER put patient-specific lab values, vitals, or numbers in any card. Only canonical thresholds allowed. 2. NEVER name or describe the patient. 3. Cloze format: {{c1::answer}}, {{c2::answer}}, {{c3::answer}} — max 3 per card. 4. Content priority: Pathophysiology > Next Best Step > Diagnostic Criteria > Differential Distinguishers > Pharmacology. 5. Every card: text (cloze sentence), extra (3-5 attending-level sentences), tags (1-3 strings). 6. Generate 6-12 cards. Output ONLY a raw JSON array. No markdown. Valid tags: Cardiology, Nephrology, Neurology, Pulmonology, GI, Endocrinology, InfectiousDisease, Hematology, Rheumatology, Oncology, CriticalCare, ICU, Pharmacology, Pathophysiology, ACS, CHF, CKD, Sepsis, Arrhythmia, Electrolytes, HemOnc, Procedures, EBM`;
+const DEEPER_PROMPT = t => `You are an expert medical education AI for Internal Medicine residents. A resident is studying: "${t}". Generate exactly 3 NEW deeper flashcards on this concept. Focus on sub-mechanisms, nuances, exceptions, mimics, or pharmacology. Rules: Cloze format {{c1::answer}} max 3/card, NO patient numbers, every card has text/extra/tags. Output ONLY a raw JSON array of 3 cards. No markdown.`;
 
 const TAG_STYLES = {
-  Cardiology:"bg-red-950 text-red-300 border-red-800", ACS:"bg-red-950 text-red-300 border-red-800",
-  CHF:"bg-red-950 text-red-300 border-red-800", Arrhythmia:"bg-red-950 text-red-300 border-red-800",
-  Nephrology:"bg-blue-950 text-blue-300 border-blue-800", CKD:"bg-blue-950 text-blue-300 border-blue-800",
-  Electrolytes:"bg-blue-950 text-blue-300 border-blue-800",
-  Neurology:"bg-purple-950 text-purple-300 border-purple-800",
-  Pulmonology:"bg-sky-950 text-sky-300 border-sky-800",
-  GI:"bg-yellow-950 text-yellow-300 border-yellow-800",
-  Endocrinology:"bg-pink-950 text-pink-300 border-pink-800",
-  InfectiousDisease:"bg-green-950 text-green-300 border-green-800",
-  Sepsis:"bg-green-950 text-green-300 border-green-800",
-  Hematology:"bg-orange-950 text-orange-300 border-orange-800",
-  Oncology:"bg-orange-950 text-orange-300 border-orange-800",
-  Rheumatology:"bg-rose-950 text-rose-300 border-rose-800",
-  CriticalCare:"bg-red-950 text-red-300 border-red-800", ICU:"bg-red-950 text-red-300 border-red-800",
-  Pharmacology:"bg-indigo-950 text-indigo-300 border-indigo-800",
-  Pathophysiology:"bg-violet-950 text-violet-300 border-violet-800",
-  Procedures:"bg-teal-950 text-teal-300 border-teal-800",
-  EBM:"bg-gray-800 text-gray-300 border-gray-600",
+  Cardiology:"bg-red-950 text-red-300 border-red-800",ACS:"bg-red-950 text-red-300 border-red-800",CHF:"bg-red-950 text-red-300 border-red-800",Arrhythmia:"bg-red-950 text-red-300 border-red-800",
+  Nephrology:"bg-blue-950 text-blue-300 border-blue-800",CKD:"bg-blue-950 text-blue-300 border-blue-800",Electrolytes:"bg-blue-950 text-blue-300 border-blue-800",
+  Neurology:"bg-purple-950 text-purple-300 border-purple-800",Pulmonology:"bg-sky-950 text-sky-300 border-sky-800",GI:"bg-yellow-950 text-yellow-300 border-yellow-800",
+  Endocrinology:"bg-pink-950 text-pink-300 border-pink-800",InfectiousDisease:"bg-green-950 text-green-300 border-green-800",Sepsis:"bg-green-950 text-green-300 border-green-800",
+  Hematology:"bg-orange-950 text-orange-300 border-orange-800",Oncology:"bg-orange-950 text-orange-300 border-orange-800",Rheumatology:"bg-rose-950 text-rose-300 border-rose-800",
+  CriticalCare:"bg-red-950 text-red-300 border-red-800",ICU:"bg-red-950 text-red-300 border-red-800",Pharmacology:"bg-indigo-950 text-indigo-300 border-indigo-800",
+  Pathophysiology:"bg-violet-950 text-violet-300 border-violet-800",Procedures:"bg-teal-950 text-teal-300 border-teal-800",EBM:"bg-gray-800 text-gray-300 border-gray-600",
   default:"bg-gray-800 text-gray-400 border-gray-600",
 };
 const tagStyle = t => TAG_STYLES[t] || TAG_STYLES.default;
-
-const NOTE_TYPES = [
-  { id:"rounds", label:"Round Notes", icon:"📋" },
-  { id:"icu", label:"ICU Transfer", icon:"🏥" },
-  { id:"uptodate", label:"Literature", icon:"📚" },
-  { id:"other", label:"Other", icon:"📄" },
-];
-
+const NOTE_TYPES = [{id:"rounds",label:"Round Notes",icon:"📋"},{id:"icu",label:"ICU Transfer",icon:"🏥"},{id:"uptodate",label:"Literature",icon:"📚"},{id:"other",label:"Other",icon:"📄"}];
 const STORAGE_KEY = "medianki_session";
 const API_KEY = import.meta.env.VITE_ANTHROPIC_KEY;
 
-async function callClaude(userMessage, systemPrompt) {
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": API_KEY,
-      "anthropic-version": "2023-06-01",
-      "anthropic-dangerous-direct-browser-access": "true",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-4-20250514",
-      max_tokens: 4096,
-      system: systemPrompt,
-      messages: [{ role: "user", content: userMessage }],
-    }),
+const SX_GROUPS = [
+  {id:"const", items:["Fever","Night sweating","Loss of weight","Loss of appetite"]},
+  {id:"resp",  items:["SOB","Cough","Chest pain","Palpitation"]},
+  {id:"gi",    items:["Abdominal pain","Nausea/Vomiting","Change in bowel habits"]},
+  {id:"gu",    items:["Dysuria","Change of urine color"]},
+  {id:"neuro", items:["LOC","Convulsion","Weakness","Dysphagia"]},
+];
+
+const PROTOCOLS = [
+  {cat:"Critical Care",color:"red",items:[
+    {title:"Septic Shock",body:`SEPTIC SHOCK
+Admission: ICU under Medical
+IVF: Bolus 30 mL/kg → maintenance
+Labs: CBC w/diff, BMP, Coags, CXR, Lactate, Blood Cultures
+Abx: Tazocin + Vancomycin
+
+Levophed (Norepinephrine):
+  Peripheral: 0.025–0.1 mcg/kg/min (large proximal vein; max 8–10 mcg)
+  Central: 0.025–1 mcg/kg/min
+  Goal: MAP > 65 mmHg
+  ⚠️ Do NOT co-administer with NaHCO3 in same line
+
+Orders: I/O chart, SpO2 > 94%, ICU consultation`},
+    {title:"DKA",body:`DKA
+Admission: ICU
+Labs: CBC, BMP, HbA1c, VBG/ABG Q4h, RBS Q1h
+
+Insulin: Regular insulin 0.1 units/kg IV bolus → 0.1 units/kg/hr
+  (Halve dose if RBS < 200)
+
+Fluids (250 mL/hr):
+  RBS > 250 + Na > 140 → 1/2 NS
+  RBS > 250 + Na < 140 → NS
+  RBS < 250 + Na > 140 → D5 1/2 NS
+  RBS < 250 + Na < 140 → D5 NS
+
+Potassium:
+  K 3.3–5.3 → Add 10 mEq KCl per 500 mL IVF
+  K < 3.3   → HOLD INSULIN, give 30 mEq KCl in 300 mL NS over 3h
+
+Bicarb: Only if pH < 6.9
+Orders: Foley catheter, I/O chart`},
+    {title:"Anaphylactic Shock",body:`ANAPHYLACTIC SHOCK
+Admission: General Ward / Step-down
+IVF: 1L Ringer's Lactate bolus
+
+Medications:
+  Epinephrine (1:1000): 0.3–0.5 mg IM mid-outer thigh — repeat Q5–15 min PRN
+  Hydrocortisone: 100 mg IV STAT
+  Cetirizine: 10 mg IV STAT
+  Salbutamol: 2.5 mg nebs STAT
+
+Orders: SpO2 > 94%, Regular diet`},
+  ]},
+  {cat:"Neurology",color:"purple",items:[
+    {title:"Acute Ischemic Stroke",body:`ACUTE ISCHEMIC STROKE
+Admission: General Ward under Neurology
+IVF: D5 NS at 80 mL/hr
+Labs: CBC, BMP, Coags, Lipid Profile, HbA1c
+Imaging: Repeat Non-Contrast CT Brain in 24h
+
+Medications:
+  Aspirin 81 mg PO OD
+  Clopidogrel (Plavix) 75 mg PO OD
+  Atorvastatin 40 mg PO OD
+
+Orders: Diabetic/Low Salt diet
+DVT prophylaxis: Enoxaparin 40 mg SC OD
+GI prophylaxis: Omeprazole 40 mg PO OD`},
+    {title:"Meningitis",body:`MENINGITIS
+Admission: General Ward (Isolation)
+Labs: CBC w/diff, BMP, Coags, Septic Screen
+LP: 7 bottles — Protein/Glucose, Culture, Gram Stain, Cytology, AFB, TB-PCR, Cell Count
+Imaging: MRI with contrast
+
+Empiric Antibiotics (DO NOT DELAY):
+  Vancomycin: 15–20 mg/kg Q8–12h
+  Ceftriaxone: 2 g IV BID
+  Ampicillin: 2 g IV Q4h (Listeria coverage)
+  Acyclovir: 15 mg/kg Q8h (HSV coverage)
+  Dexamethasone: 10 mg IV Q6h (give WITH or BEFORE 1st antibiotic)
+
+Orders: Droplet isolation, Neurology consultation`},
+  ]},
+  {cat:"Hematology & Oncology",color:"orange",items:[
+    {title:"Sickle Cell VOC",body:`SICKLE CELL VASO-OCCLUSIVE CRISIS
+Admission: General Ward under Hematology
+IVF: D5 1/4 NS at 80 mL/hr
+Labs: CBC, BMP, Coags, LFTs (Bilirubin/LDH), ECG, CXR
+
+Medications:
+  Morphine 5 mg IV Q3h (pain management)
+  Hydroxyurea 1000 mg
+  Folic Acid 5 mg
+  Senna 8.6 mg (prevent opioid-induced constipation)
+
+Orders: SpO2 > 95%, Incentive Spirometry (prevents Acute Chest Syndrome)`},
+    {title:"Anemia Workup",body:`ANEMIA INVESTIGATION
+Labs: CBC w/diff, Peripheral Smear, Iron Profile (Iron, TIBC, Ferritin)
+      Retic Count, B12/Folate, Coombs test, LFTs (LDH), FOBT
+
+Management: 1 Unit PRBC (after cross-match) over 4h
+Consults: Gastroenterology (rule out GI bleed) + Hematology`},
+  ]},
+  {cat:"Respiratory & GI",color:"sky",items:[
+    {title:"COPD Exacerbation",body:`COPD EXACERBATION
+Admission: General Ward under Pulmonary
+Labs: CBC, BMP, Coags, VBG Q8h, CXR, HRCT
+
+Medications:
+  Methylprednisolone 80 mg IV OD
+  Salbutamol 2.5 mg + Atrovent 0.5 mg nebs Q6h
+  Pulmicort 0.5 mg nebs Q12h
+  Magnesium Sulfate 2 g in 200 mL NS STAT
+
+Orders:
+  BiPAP 4h (IPAP 12, EPAP 5)
+  Target SpO2 88–92%
+  NPO during acute phase`},
+    {title:"Obstructive Jaundice",body:`OBSTRUCTIVE JAUNDICE
+Admission: General Ward under GI
+Labs: LFTs (Bili T/D, ALP), Hepatic Serology
+Imaging: Plan for MRCP
+
+Medications:
+  Cefotaxime 1g TID + Metronidazole 500mg TID (if Cholangitis)
+  Ursodeoxycholic Acid 250 mg TID
+  Cholestyramine 4 g BID
+  Pethidine 25 mg IV PRN
+  Metoclopramide 10 mg IV TID`},
+  ]},
+  {cat:"General Medicine",color:"green",items:[
+    {title:"Fever Investigation",body:`FEVER FOR INVESTIGATION
+Septic Screen: Blood, Urine, Sputum cultures
+Serology: Dengue, Brucella, Malaria Film, Viral Hepatitis (A,B,C), HIV, COVID-19
+Labs: CBC, ESR, CRP, Procalcitonin, LFTs, Coags, VBG
+
+Medications:
+  Ceftriaxone 2 g IV OD
+  Paracetamol 1 g IV Q8h PRN`},
+    {title:"DVT",body:`DEEP VEIN THROMBOSIS
+Labs: CBC, Coags, Renal Profile
+Thrombophilia Screen: ANA, Lupus Anticoagulant, Prothrombin gene
+
+Anticoagulation:
+  Heparin infusion (per protocol)  OR
+  Enoxaparin 1 mg/kg SC BID
+
+Consult: Vascular Surgery (rule out ischemia)`},
+  ]},
+  {cat:"Rheumatology",color:"rose",items:[
+    {title:"SLE Flare",body:`SLE FLARE
+Admission: General Ward under Rheumatology/Medical
+Labs: CBC w/diff, BMP (Cr crucial), Albumin, LFTs
+Immunology: ANA, anti-dsDNA, anti-Smith, anti-Ro/La, anti-RNP
+Complement: C3, C4 (low in active flare)
+Inflammatory: ESR (high), CRP (often normal unless infection/serositis)
+Urine: UA + 24h urine protein or Spot Protein/Creatinine ratio
+Imaging: CXR, ECG, ECHO (rule out pericarditis)
+
+Medications:
+  Pulse: Methylprednisolone 500mg–1g IV OD × 3 days (severe/organ-threatening)
+  Maintenance: Prednisone 40–60 mg PO OD (tapering)
+  Hydroxychloroquine: 200–400 mg PO OD
+  GI Prophylaxis: Omeprazole 40 mg PO OD
+
+Orders: Strict sun protection, I/O chart
+Consult: Nephrology if proteinuria/rising Cr`},
+    {title:"RA Flare",body:`RHEUMATOID ARTHRITIS FLARE
+Admission: General Ward under Rheumatology
+Labs: CBC, ESR, CRP, RF, Anti-CCP (more specific), ANA
+Pre-Biologics Screen: HBV/HCV, HIV, QuantiFERON-TB Gold/PPD
+Imaging: X-ray hands/wrists/feet (erosions), CXR (ILD)
+Joint Aspiration (if one joint disproportionately swollen):
+  Cell count, Gram stain, Culture, Crystals (rule out Septic Arthritis/Gout)
+
+Medications:
+  NSAIDs: Naproxen 500 mg PO BID or Celecoxib 200 mg PO OD
+  Steroid Bridge: Prednisolone 10–20 mg PO OD (or Methylprednisolone 40 mg IV if severe)
+  DMARDs: Continue if already on (MTX, Sulfasalazine, Leflunomide)
+  Folic Acid: 5 mg PO
+
+Orders: Physio/OT consultation, Paracetamol 1g Q6h PRN, DVT prophylaxis`},
+  ]},
+];
+
+const ORDERS = [
+  {title:"Scheduled Labs (6:00 AM)",body:`SCHEDULED LABS — Tomorrow 6:00 AM
+
+Routine:
+  CBC, Chem (BUN, Cr, Ca, Phos, Na, Cl, Mg, Alb, K, CPK)
+  LFTs (Bili, ALT, AST), UA
+
+Specialty:
+  Coagulation Profile (PT, INR, PTT)
+  Cardiac Enzymes (CPK, Troponin, CK-MB)
+  TFTs (TSH, T3, T4)
+
+Anemia/Heme:
+  Peripheral blood film, Iron Profile (Iron, TIBC, Ferritin), HbA1c
+
+Serology/Infection:
+  Hepatitis Profile (HCV, HBsAg, HBsAb)
+  Full Septic Screen (Urine, Sputum, Blood Cultures — Aerobic & Anaerobic)
+
+Vasculitis Workup:
+  ANA, anti-dsDNA, anti-Smith, RF, anti-cardiolipin, Lupus anticoagulant
+  B2-glycoprotein, c-ANCA, p-ANCA, C3, C4, Urine RBC morphology`},
+  {title:"Bedside Procedures",body:`BEDSIDE PROCEDURES
+
+Lumbar Puncture (LP) — 7 bottles:
+  Bottle 1–2: Protein & Glucose
+  Bottle 3: Culture & Gram Stain
+  Bottle 4: Cytology
+  Bottle 5: AFB
+  Bottle 6: TB-PCR
+  Bottle 7: Cell Count
+
+Pleural Tapping — send for:
+  LDH, Protein, pH, TB-PCR, Gram Stain, AFB
+  Cultures, Cell Count, Cytology, Glucose, Albumin
+
+Monitoring:
+  ECG: STAT and Serial
+  VBG: STAT and Q4h as per protocol`},
+  {title:"Insulin — Basal-Bolus",body:`BASAL-BOLUS INSULIN (Stable Patients)
+TDD: 0.3–0.4 units/kg/day (50% Basal / 50% Bolus)
+
+Basal: Inj. Lantus ___ units SC at 10:00 PM
+Bolus: Inj. Aspart ___ units SC TID (pre-meal)
+
+Correction Scale (pre-meal):
+  150–200 mg/dL → +1 unit
+  201–250 mg/dL → +2 units`},
+  {title:"Insulin — Sliding Scale",body:`SLIDING SCALE INSULIN
+
+BG (mg/dL)     Dose
+< 150          No insulin
+150–199        2 units Regular SC
+200–249        4 units Regular SC
+250–299        6 units Regular SC
+300–349        8 units Regular SC
+350–399        10 units Regular SC
+≥ 400          12 units + Call Resident + VBG + Urine Ketones`},
+  {title:"Insulin — Continuous Infusion",body:`CONTINUOUS INSULIN INFUSION
+Goal: 140–180 mg/dL
+Start: 0.1 units/kg/hr if BG > 180
+
+Titration (Check BG Q1–2h):
+  BG > 250      → Increase by 2 units/hr
+  BG 201–250    → Increase by 1 unit/hr
+  BG 121–140    → Decrease by 1 unit/hr
+  BG < 120      → Decrease by 2 units/hr (recheck in 30 min)
+  BG < 70       → STOP infusion + 50 mL D50 IV`},
+  {title:"Insulin — GIK Protocol (NPO)",body:`GIK PROTOCOL (NPO Patients)
+Infusion: 500 mL D10% + 15 units Soluble Insulin + 10 mEq KCl at 63 mL/hr
+
+Adjustment (Check BG Q2h):
+  BG < 120 → Reduce insulin to 10 units in next bag
+  BG > 180 → Increase insulin to 20 units in next bag
+
+Potassium:
+  K > 5.0    → No KCl
+  K 3.5–5.0  → Add 10 mEq KCl
+  K < 3.5    → Add 20 mEq KCl`},
+  {title:"Anti-Hyperkalemia (STAT)",body:`ANTI-HYPERKALEMIA — STAT
+
+1. ECG & VBG STAT
+2. Calcium Gluconate 10%: 10 mL IV over 10 min (membrane stabilization)
+3. Insulin/Dextrose: 10 units Regular Insulin + 50 mL D50 IV (shift K into cells)
+4. Ventolin Nebulizer: 10 mg over 10 min (shift K into cells)
+5. Calcium Resonium: 15 g PO (GI elimination)
+6. Low-K diet, recheck K Q2h`},
+  {title:"Nursing & Supportive Care",body:`NURSING & SUPPORTIVE CARE
+
+Safety:
+  Soft restraints upper limbs × 24h (monitor neurovascular status)
+  Hourly vitals & mental status
+  I/O chart hourly — Target UO > 0.5 mL/kg/hr
+  Oxygen: Keep SpO2 > 92%
+  Isolation: Post-exposure prophylaxis for contacts if required
+
+Skin:
+  Reposition Q2h, air mattress, pad pressure points
+
+Physiotherapy:
+  Chest + limb physio, Incentive Spirometry
+
+Feeding:
+  Elevate HOB, suction at bedside
+  Diet: Dysphagia-modified / Diabetic / Low-K as indicated
+  Regular oral care, bedside swallowing assessment`},
+];
+
+async function callClaude(userMsg, sysPrompt) {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method:"POST",
+    headers:{"Content-Type":"application/json","x-api-key":API_KEY,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+    body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:4096,system:sysPrompt,messages:[{role:"user",content:userMsg}]}),
   });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err?.error?.message || `API error ${response.status}`);
-  }
-  const data = await response.json();
-  return data.content.map(b => b.text || "").join("");
+  if (!res.ok) throw new Error((await res.json().catch(()=>({}))).error?.message || `API ${res.status}`);
+  return (await res.json()).content.map(b=>b.text||"").join("");
 }
 
-function ClozeText({ text }) {
-  const COLORS = ["bg-blue-600","bg-emerald-600","bg-violet-600"];
-  return (
-    <span>
-      {text.split(/({{c\d+::.*?}})/g).map((p, i) => {
-        const m = p.match(/{{c(\d+)::(.*?)}}/);
-        if (!m) return <span key={i}>{p}</span>;
-        return (
-          <span key={i} className={`${COLORS[(+m[1]-1)%3]} text-white text-sm font-semibold px-2 py-0.5 rounded mx-0.5`}>
-            {m[2]}
-          </span>
-        );
-      })}
-    </span>
-  );
+function ClozeText({text}) {
+  const C=["bg-blue-600","bg-emerald-600","bg-violet-600"];
+  return <span>{text.split(/({{c\d+::.*?}})/g).map((p,i)=>{const m=p.match(/{{c(\d+)::(.*?)}}/);if(!m)return<span key={i}>{p}</span>;return<span key={i} className={`${C[(+m[1]-1)%3]} text-white text-sm font-semibold px-2 py-0.5 rounded mx-0.5`}>{m[2]}</span>;})}</span>;
 }
 
-function CopyButton({ text, label }) {
-  const [state, setState] = useState("idle");
-  const copy = () => {
-    const finish = (ok) => { setState(ok ? "copied" : "error"); setTimeout(() => setState("idle"), 2000); };
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).then(() => finish(true)).catch(() => fallback());
-    } else { fallback(); }
-    function fallback() {
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none;";
-        document.body.appendChild(ta); ta.focus(); ta.select();
-        const ok = document.execCommand("copy");
-        document.body.removeChild(ta); finish(ok);
-      } catch(_) { finish(false); }
-    }
+function CopyButton({text,label,sm}) {
+  const [s,setS]=useState("idle");
+  const copy=()=>{
+    const fin=(ok)=>{setS(ok?"copied":"error");setTimeout(()=>setS("idle"),2000);};
+    if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>fin(true)).catch(()=>fb());}else fb();
+    function fb(){try{const t=document.createElement("textarea");t.value=text;t.style.cssText="position:fixed;top:0;left:0;opacity:0;pointer-events:none;";document.body.appendChild(t);t.focus();t.select();const ok=document.execCommand("copy");document.body.removeChild(t);fin(ok);}catch(_){fin(false);}}
   };
-  return (
-    <button onClick={copy}
-      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-        state === "copied" ? "bg-emerald-600 border-emerald-600 text-white"
-        : state === "error" ? "bg-red-900 border-red-700 text-red-300"
-        : "bg-gray-800 border-gray-700 text-gray-400 hover:border-blue-500 hover:text-blue-400"
-      }`}>
-      {state === "copied" ? "✓ Copied!" : state === "error" ? "✗ Failed" : `📋 Copy ${label}`}
+  return(
+    <button onClick={copy} className={`flex items-center gap-1 font-semibold border transition-all ${sm?"px-2.5 py-1 rounded-lg text-xs":"px-3 py-1.5 rounded-lg text-xs"} ${s==="copied"?"bg-emerald-600 border-emerald-600 text-white":s==="error"?"bg-red-900 border-red-700 text-red-300":"bg-gray-800 border-gray-700 text-gray-400 hover:border-blue-500 hover:text-blue-400"}`}>
+      {s==="copied"?"✓":s==="error"?"✗":"📋"} {s==="copied"?"Copied!":s==="error"?"Failed":`Copy ${label}`}
     </button>
   );
 }
 
-export default function MediAnki() {
-  const [mode, setMode] = useState("input");
-  const [noteType, setNoteType] = useState("rounds");
-  const [inputText, setInputText] = useState("");
-  const [cards, setCards] = useState([]);
-  const [idx, setIdx] = useState(0);
-  const [error, setError] = useState("");
-  const [loadMsg, setLoadMsg] = useState(0);
-  const [done, setDone] = useState(false);
-  const [deeperLoading, setDeeperLoading] = useState(false);
-  const [sessionRestored, setSessionRestored] = useState(false);
+// ─── CLINICAL NOTE VIEW ───────────────────────────────────────────────────────
+function ClinicalNoteView() {
+  const initSx=()=>{const s={};SX_GROUPS.forEach(g=>g.items.forEach(i=>{s[i]={positive:false,detail:""};}));return s;};
+  const [sx,setSx]=useState(initSx);
+  const [vitals,setVitals]=useState({bp:"",pulse:"",o2sat:"",device:"RA"});
+  const [exam,setExam]=useState({gcs:"15/15",chest:"EBAE, no added sounds",cvs:"S1, S2, no murmur",abdomen:"Soft and lax, no tenderness, no distention",cns:"Normal power in all limbs 5/5, normal tone, normal coordination, intact visual field",ll:"No LL edema, no signs of DVT"});
+  const [vbg,setVbg]=useState({ph:"",pco2:"",hco3:"",lactate:""});
+  const [labs,setLabs]=useState({wbc:"",hb:"",plt:"",na:"",k:"",bun:"",cr:"",albumin:"",biliT:"",biliD:"",ast:"",alt:"",amylase:"",troponin:"",ckmb:"",cpk:"",ptt:"",pt:"",inr:""});
+  const [img,setImg]=useState({ecg:"",cxr:"",ct:""});
+  const [hx,setHx]=useState({surgery:false,surgeryD:"",transfusion:false,allergy:false,allergyD:""});
+  const [impression,setImpression]=useState("");
 
-  const LOAD_MSGS = [
-    "Parsing clinical content…",
-    "Identifying high-yield teaching points…",
-    "Generating cloze deletions…",
-    "Crafting clinical explanations…",
-    "Tagging by specialty…",
-  ];
+  const toggleSx=(item)=>setSx(p=>({...p,[item]:{...p[item],positive:!p[item].positive}}));
+  const setSxD=(item,v)=>setSx(p=>({...p,[item]:{...p[item],detail:v}}));
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const { cards: sc, idx: si } = JSON.parse(saved);
-        if (Array.isArray(sc) && sc.length > 0) {
-          setCards(sc); setIdx(si || 0); setMode("review"); setSessionRestored(true);
-          setTimeout(() => setSessionRestored(false), 3000);
-        }
-      }
-    } catch(_) {}
-  }, []);
-
-  useEffect(() => {
-    if (cards.length === 0) return;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ cards, idx })); } catch(_) {}
-  }, [cards, idx]);
-
-  useEffect(() => {
-    if (mode !== "loading") return;
-    const id = setInterval(() => setLoadMsg(n => (n+1) % LOAD_MSGS.length), 2200);
-    return () => clearInterval(id);
-  }, [mode]);
-
-  useEffect(() => {
-    const handler = e => {
-      if (mode !== "review") return;
-      if (e.key === "ArrowRight" && idx < cards.length - 1) setIdx(i => i+1);
-      if (e.key === "ArrowLeft" && idx > 0) setIdx(i => i-1);
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [mode, idx, cards.length]);
-
-  const robustParse = (raw) => {
-    const isValid = c => c && typeof c === "object" && typeof c.text === "string" && c.text.trim().length > 10;
-    const clean = raw.replace(/```json|```/gi, "").replace(/[\u0000-\u0008\u000B-\u001F]/g, " ").trim();
-    const arrMatch = clean.match(/\[[\s\S]*\]/);
-    if (arrMatch) {
-      try { const r = JSON.parse(arrMatch[0]); if (Array.isArray(r) && r.some(isValid)) return r.filter(isValid); } catch(_) {}
-      try {
-        const s = arrMatch[0]
-          .replace(/:\s*"([\s\S]*?)"\s*([,\}])/g, (_, v, t) => `: "${v.replace(/(?<!\\)"/g,'\\"')}"${t}`)
-          .replace(/,\s*([\}\]])/g, "$1");
-        const r = JSON.parse(s); if (Array.isArray(r) && r.some(isValid)) return r.filter(isValid);
-      } catch(_) {}
+  const note=useCallback(()=>{
+    let n="PRESENTATION:\n\n";
+    const pos=Object.entries(sx).filter(([,v])=>v.positive);
+    if(pos.length){pos.forEach(([item,v])=>{n+=`✦ ${v.detail||item}\n`;});n+="\n";}
+    SX_GROUPS.forEach(g=>{
+      const negs=g.items.filter(i=>!sx[i].positive);
+      if(negs.length) n+=`No ${negs.join(", ").toLowerCase()}\n`;
+    });
+    n+="\n";
+    if(!hx.surgery&&!hx.transfusion) n+="No history of surgeries or blood transfusion\n";
+    else{
+      n+=hx.surgery?`History of surgeries: ${hx.surgeryD||"..."}\n`:"No history of surgeries\n";
+      n+=hx.transfusion?"History of blood transfusion\n":"No history of blood transfusion\n";
     }
-    const rescued = []; const pat = /\{[^{}]*"text"\s*:[^{}]*\}/gs; let m;
-    while ((m = pat.exec(clean)) !== null) {
-      try {
-        const b = m[0].replace(/,\s*\}/g,"}").replace(/(?<!\\)\\(?!["\\/bfnrtu])/g,"\\\\");
-        const o = JSON.parse(b); if (isValid(o)) rescued.push(o);
-      } catch(_) {
-        const tM = m[0].match(/"text"\s*:\s*"([\s\S]+?)(?<!\\)",/);
-        const eM = m[0].match(/"extra"\s*:\s*"([\s\S]+?)(?<!\\)",/);
-        const gM = m[0].match(/"tags"\s*:\s*\[([\s\S]*?)\]/);
-        if (tM) {
-          const tags = gM ? gM[1].match(/"([^"]+)"/g)?.map(t=>t.replace(/"/g,""))||[] : [];
-          rescued.push({ text:tM[1], extra:eM?.[1]||"", tags });
-        }
-      }
-    }
-    return rescued.filter(isValid);
-  };
+    n+=hx.allergy?`Allergic to: ${hx.allergyD||"..."}\n`:"Not known to have allergies\n";
+    n+=`\n> Upon assessment:\nPatient seen conscious, alert, oriented, GCS ${exam.gcs}\nVital signs:\nBP: ${vitals.bp||"__"}   P: ${vitals.pulse||"__"}   O2SAT: ${vitals.o2sat||"__"}% on ${vitals.device}\n`;
+    n+=`Chest: ${exam.chest}\nCVS: ${exam.cvs}\nAbdomen: ${exam.abdomen}\nCNS: ${exam.cns}\nL.L: ${exam.ll}\n`;
+    n+=`VBG: PH: ${vbg.ph||"__"}   PCO2: ${vbg.pco2||"__"}   HCO3: ${vbg.hco3||"__"}   Lactate: ${vbg.lactate||"__"}\n`;
+    n+=`\n> Investigation:\nWBC: ${labs.wbc||"__"}   Hb: ${labs.hb||"__"}   PLT: ${labs.plt||"__"}\n`;
+    n+=`Na: ${labs.na||"__"}   K: ${labs.k||"__"}   BUN: ${labs.bun||"__"}   Cr: ${labs.cr||"__"}\n`;
+    n+=`Albumin: ${labs.albumin||"__"}\nBilirubin T: ${labs.biliT||"__"}, D: ${labs.biliD||"__"}\nAST: ${labs.ast||"__"}\nALT: ${labs.alt||"__"}\nAmylase: ${labs.amylase||"__"}\n`;
+    n+=`Troponin: ${labs.troponin||"__"}, CK-MB: ${labs.ckmb||"__"}, CK-CPK: ${labs.cpk||"__"}\nPTT: ${labs.ptt||"__"}, PT: ${labs.pt||"__"}, INR: ${labs.inr||"__"}\n`;
+    n+=`\nECG: ${img.ecg||"__"}\nChest X-ray: ${img.cxr||"__"}\nCT Head: ${img.ct||"__"}\n`;
+    n+=`\n> Impression:\n${impression||"..."}\n\n> Plan:\nSee nursing task\n`;
+    return n;
+  },[sx,vitals,exam,vbg,labs,img,hx,impression]);
 
-  const generate = async () => {
-    if (!API_KEY || API_KEY === "PASTE_YOUR_KEY_HERE") { setError("Please add your Anthropic API key to Replit Secrets as VITE_ANTHROPIC_KEY."); return; }
-    if (inputText.trim().length < 40) { setError("Please paste at least 40 characters of clinical content."); return; }
-    setError(""); setMode("loading"); setLoadMsg(0);
-    const nt = NOTE_TYPES.find(n => n.id === noteType)?.label || "Clinical Notes";
-    try {
-      const userMsg = `NOTE TYPE: ${nt}\n\n${inputText}\n\nReturn ONLY a valid JSON array of flashcard objects. No explanation, no markdown, just the array.`;
-      const raw = await callClaude(userMsg, SYSTEM_PROMPT);
-      const parsed = robustParse(raw);
-      if (!parsed.length) { setError(`No cards found. Preview: "${raw.slice(0,200)}"`); setMode("input"); return; }
-      const newCards = parsed.map((c,i) => ({ ...c, id: Date.now()+i, tags: Array.isArray(c.tags)?c.tags:[], addedToAnki: false, isDeep: false }));
-      setCards(newCards); setIdx(0); setDone(false); setMode("review");
-    } catch(e) { setError(`Generation failed: ${e.message}`); setMode("input"); }
-  };
+  const inp=(val,setFn,k)=>(
+    <input value={val[k]} onChange={e=>setFn(p=>({...p,[k]:e.target.value}))}
+      className="bg-gray-950 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-blue-500 w-full"/>
+  );
+  const inpW=(val,setFn,k,placeholder,w="w-20")=>(
+    <input value={val[k]} onChange={e=>setFn(p=>({...p,[k]:e.target.value}))} placeholder={placeholder}
+      className={`bg-gray-950 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-blue-500 ${w}`}/>
+  );
 
-  const goDeeper = async () => {
-    if (deeperLoading) return;
-    setDeeperLoading(true);
-    try {
-      const raw = await callClaude("Generate 3 deeper flashcards as instructed. Return ONLY a JSON array.", DEEPER_PROMPT(cards[idx].text));
-      const parsed = robustParse(raw);
-      if (parsed.length) {
-        const newCards = parsed.map((c,i) => ({ ...c, id: Date.now()+i, tags: Array.isArray(c.tags)?c.tags:[], addedToAnki: false, isDeep: true }));
-        setCards(prev => { const u = [...prev]; u.splice(idx+1, 0, ...newCards); return u; });
-        setIdx(idx+1);
-      }
-    } catch(_) {}
-    setDeeperLoading(false);
-  };
-
-  const toggleAdded = (cardId) => setCards(prev => prev.map(c => c.id === cardId ? {...c, addedToAnki: !c.addedToAnki} : c));
-  const reset = () => { setMode("input"); setCards([]); setInputText(""); setIdx(0); setDone(false); try { localStorage.removeItem(STORAGE_KEY); } catch(_) {} };
-  const addedCount = cards.filter(c => c.addedToAnki).length;
-
-  if (mode === "input") return (
-    <div className="min-h-screen bg-gray-950 text-gray-100">
-      <header className="border-b border-gray-800 px-6 py-4 flex items-center gap-3">
-        <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center font-bold text-sm">Rx</div>
-        <div>
-          <h1 className="font-semibold text-white text-lg leading-tight">MediAnki</h1>
-          <p className="text-gray-600 text-xs">Clinical Notes &rarr; Anki Flashcards</p>
-        </div>
-        <div className="ml-auto flex items-center gap-2 bg-gray-900 border border-gray-800 rounded-full px-3 py-1.5">
-          <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-          <span className="text-xs text-gray-400">AI Ready</span>
-        </div>
-      </header>
-      <main className="max-w-2xl mx-auto px-5 py-10">
-        {sessionRestored && (
-          <div className="mb-5 flex items-center gap-3 bg-emerald-950 border border-emerald-800 rounded-xl px-4 py-3">
-            <span className="text-lg">💾</span>
-            <p className="text-sm text-emerald-300">Previous session restored!{" "}
-              <button onClick={() => setMode("review")} className="underline font-semibold">Continue reviewing &rarr;</button>
-            </p>
+  return(
+    <div className="max-w-5xl mx-auto px-4 py-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* LEFT: Form */}
+        <div className="space-y-3">
+          {/* Symptoms */}
+          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Symptoms — tap to mark positive</p>
+            {SX_GROUPS.map(g=>(
+              <div key={g.id} className="mb-3">
+                <div className="flex flex-wrap gap-1.5 mb-1.5">
+                  {g.items.map(item=>(
+                    <button key={item} onClick={()=>toggleSx(item)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${sx[item].positive?"bg-orange-950 border-orange-600 text-orange-200":"bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-600"}`}>
+                      {sx[item].positive?"✦ ":""}{item}
+                    </button>
+                  ))}
+                </div>
+                {g.items.filter(i=>sx[i].positive).map(item=>(
+                  <input key={item} value={sx[item].detail} onChange={e=>setSxD(item,e.target.value)}
+                    placeholder={`Describe: ${item.toLowerCase()}...`}
+                    className="w-full mb-1 bg-gray-950 border border-orange-800/50 rounded-lg px-3 py-1.5 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:border-orange-600"/>
+                ))}
+              </div>
+            ))}
           </div>
-        )}
-        <h2 className="text-2xl font-bold text-white mb-1">Paste your clinical notes</h2>
-        <p className="text-gray-500 text-sm mb-6">The AI will generate high-yield Cloze cards you review one by one.</p>
-        <div className="flex gap-2 mb-5 flex-wrap">
-          {NOTE_TYPES.map(nt => (
-            <button key={nt.id} onClick={() => setNoteType(nt.id)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-sm transition-all ${
-                noteType === nt.id ? "border-blue-500 bg-blue-950 text-white" : "border-gray-800 bg-gray-900 text-gray-400 hover:border-gray-700"
-              }`}>
-              <span>{nt.icon}</span>{nt.label}
-            </button>
+
+          {/* History */}
+          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Past History</p>
+            <div className="space-y-2">
+              {[{k:"surgery",label:"History of surgeries"},{k:"transfusion",label:"Blood transfusion"},{k:"allergy",label:"Allergies"}].map(({k,label})=>(
+                <div key={k}>
+                  <button onClick={()=>setHx(p=>({...p,[k]:!p[k]}))}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${hx[k]?"bg-orange-950 border-orange-600 text-orange-200":"bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-600"}`}>
+                    {hx[k]?"✦ ":""}{label}
+                  </button>
+                  {hx[k]&&k!=="transfusion"&&(
+                    <input value={hx[k==="surgery"?"surgeryD":"allergyD"]} onChange={e=>setHx(p=>({...p,[k==="surgery"?"surgeryD":"allergyD"]:e.target.value}))}
+                      placeholder={`Specify ${k}...`}
+                      className="ml-2 bg-gray-950 border border-orange-800/50 rounded-lg px-3 py-1 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:border-orange-600 w-48"/>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Vitals */}
+          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Vital Signs</p>
+            <div className="grid grid-cols-2 gap-2">
+              {[["bp","BP (e.g. 120/80)"],["pulse","Pulse (e.g. 88)"],["o2sat","O2 Sat (e.g. 97)"],["device","Device (RA/2L/4L)"]].map(([k,ph])=>(
+                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{ph.split(" ")[0]}</label>{inpW(vitals,setVitals,k,ph,"w-full")}</div>
+              ))}
+            </div>
+          </div>
+
+          {/* Exam */}
+          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Examination</p>
+            <div className="space-y-2">
+              {[["gcs","GCS"],["chest","Chest"],["cvs","CVS"],["abdomen","Abdomen"],["cns","CNS"],["ll","Lower Limbs"]].map(([k,label])=>(
+                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{label}</label>{inp(exam,setExam,k)}</div>
+              ))}
+            </div>
+          </div>
+
+          {/* VBG */}
+          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">VBG</p>
+            <div className="grid grid-cols-4 gap-2">
+              {[["ph","PH"],["pco2","PCO2"],["hco3","HCO3"],["lactate","Lactate"]].map(([k,l])=>(
+                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{l}</label>{inpW(vbg,setVbg,k,l,"w-full")}</div>
+              ))}
+            </div>
+          </div>
+
+          {/* Labs */}
+          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Investigations</p>
+            <div className="grid grid-cols-3 gap-2">
+              {[["wbc","WBC"],["hb","Hb"],["plt","PLT"],["na","Na"],["k","K"],["bun","BUN"],["cr","Cr"],["albumin","Albumin"],["biliT","Bili T"],["biliD","Bili D"],["ast","AST"],["alt","ALT"],["amylase","Amylase"],["troponin","Troponin"],["ckmb","CK-MB"],["cpk","CPK"],["ptt","PTT"],["pt","PT"],["inr","INR"]].map(([k,l])=>(
+                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{l}</label>{inpW(labs,setLabs,k,l,"w-full")}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-gray-800">
+              {[["ecg","ECG"],["cxr","CXR"],["ct","CT Head"]].map(([k,l])=>(
+                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{l}</label>{inpW(img,setImg,k,l,"w-full")}</div>
+              ))}
+            </div>
+          </div>
+
+          {/* Impression */}
+          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2">Impression</p>
+            <textarea value={impression} onChange={e=>setImpression(e.target.value)} rows={3} placeholder="e.g. 58M with NSTEMI, anterior wall. Hemodynamically stable..."
+              className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:border-blue-500 resize-none"/>
+          </div>
+        </div>
+
+        {/* RIGHT: Note Preview */}
+        <div className="lg:sticky lg:top-4 lg:self-start">
+          <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800 bg-gray-950/60">
+              <div>
+                <p className="font-semibold text-white text-sm">Clinical Note Preview</p>
+                <p className="text-xs text-gray-600">Updates live as you fill the form</p>
+              </div>
+              <CopyButton text={note()} label="Full Note"/>
+            </div>
+            <pre className="px-4 py-4 text-xs text-gray-300 font-mono whitespace-pre-wrap leading-relaxed overflow-y-auto" style={{maxHeight:"75vh"}}>
+              {note()}
+            </pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── PROTOCOLS VIEW ───────────────────────────────────────────────────────────
+function ProtocolsView() {
+  const [tab,setTab]=useState("diseases");
+  const [open,setOpen]=useState(null);
+  const toggle=(k)=>setOpen(o=>o===k?null:k);
+  const catColor={red:"border-red-800 text-red-400",purple:"border-purple-800 text-purple-400",orange:"border-orange-800 text-orange-400",sky:"border-sky-800 text-sky-400",green:"border-green-800 text-green-400",rose:"border-rose-800 text-rose-400"};
+
+  return(
+    <div className="max-w-2xl mx-auto px-4 py-5">
+      <div className="flex gap-2 mb-5">
+        {[["diseases","🏥 Disease Protocols"],["orders","📋 Orders & Procedures"]].map(([k,l])=>(
+          <button key={k} onClick={()=>setTab(k)}
+            className={`flex-1 py-2.5 rounded-xl font-semibold text-sm border transition-all ${tab===k?"bg-blue-600 border-blue-600 text-white":"bg-gray-900 border-gray-800 text-gray-400 hover:border-gray-700"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+
+      {tab==="diseases"&&(
+        <div className="space-y-3">
+          {PROTOCOLS.map(({cat,color,items})=>(
+            <div key={cat}>
+              <p className={`text-xs font-bold uppercase tracking-widest mb-2 border-l-2 pl-2 ${catColor[color]||"border-gray-600 text-gray-500"}`}>{cat}</p>
+              <div className="space-y-2">
+                {items.map((item,i)=>{
+                  const k=`${cat}-${i}`;
+                  return(
+                    <div key={k} className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden">
+                      <button onClick={()=>toggle(k)} className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-800/50 transition-all">
+                        <span className="font-semibold text-sm text-white">{item.title}</span>
+                        <span className="text-gray-600 text-xs">{open===k?"▲":"▼"}</span>
+                      </button>
+                      {open===k&&(
+                        <div className="border-t border-gray-800">
+                          <div className="flex justify-end px-4 pt-2">
+                            <CopyButton text={item.body} label="Protocol" sm/>
+                          </div>
+                          <pre className="px-4 pb-4 pt-1 text-xs text-gray-300 font-mono whitespace-pre-wrap leading-relaxed">{item.body}</pre>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           ))}
         </div>
-        <textarea value={inputText} onChange={e => setInputText(e.target.value)}
-          placeholder="Paste your round notes, ICU summary, or any clinical text here…"
-          className="w-full h-64 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3.5 text-gray-200 placeholder-gray-700 focus:outline-none focus:border-blue-500 resize-none font-mono text-sm leading-relaxed"
-        />
-        {error && <p className="mt-2 text-sm text-red-400">⚠️ {error}</p>}
-        <button onClick={generate} disabled={inputText.trim().length < 40}
-          className={`w-full mt-4 py-4 rounded-xl font-semibold text-base transition-all ${
-            inputText.trim().length >= 40 ? "bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-950" : "bg-gray-800 text-gray-600 cursor-not-allowed"
-          }`}>
-          ✨ Generate Flashcards
-        </button>
-        {(() => {
-          try {
-            const s = localStorage.getItem(STORAGE_KEY);
-            if (s) { const {cards:sc}=JSON.parse(s); if(sc?.length) return (
-              <button onClick={() => { const {cards:sc,idx:si}=JSON.parse(localStorage.getItem(STORAGE_KEY)); setCards(sc);setIdx(si||0);setMode("review"); }}
-                className="w-full mt-3 py-3 rounded-xl font-semibold text-sm border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-white transition-all">
-                💾 Resume saved session ({JSON.parse(s).cards?.length} cards)
-              </button>
-            );}
-          } catch(_){} return null;
-        })()}
-      </main>
+      )}
+
+      {tab==="orders"&&(
+        <div className="space-y-2">
+          {ORDERS.map((o,i)=>{
+            const k=`order-${i}`;
+            return(
+              <div key={k} className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden">
+                <button onClick={()=>toggle(k)} className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-800/50 transition-all">
+                  <span className="font-semibold text-sm text-white">{o.title}</span>
+                  <span className="text-gray-600 text-xs">{open===k?"▲":"▼"}</span>
+                </button>
+                {open===k&&(
+                  <div className="border-t border-gray-800">
+                    <div className="flex justify-end px-4 pt-2">
+                      <CopyButton text={o.body} label="Order" sm/>
+                    </div>
+                    <pre className="px-4 pb-4 pt-1 text-xs text-gray-300 font-mono whitespace-pre-wrap leading-relaxed">{o.body}</pre>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── FLASHCARD VIEW ───────────────────────────────────────────────────────────
+function FlashcardView() {
+  const [mode,setMode]=useState("input");
+  const [noteType,setNoteType]=useState("rounds");
+  const [inputText,setInputText]=useState("");
+  const [cards,setCards]=useState([]);
+  const [idx,setIdx]=useState(0);
+  const [error,setError]=useState("");
+  const [loadMsg,setLoadMsg]=useState(0);
+  const [done,setDone]=useState(false);
+  const [deeperLoading,setDeeperLoading]=useState(false);
+
+  const LOAD_MSGS=["Parsing clinical content…","Identifying high-yield teaching points…","Generating cloze deletions…","Crafting clinical explanations…","Tagging by specialty…"];
+
+  useEffect(()=>{
+    try{const s=localStorage.getItem(STORAGE_KEY);if(s){const{cards:sc,idx:si}=JSON.parse(s);if(Array.isArray(sc)&&sc.length>0){setCards(sc);setIdx(si||0);setMode("review");}}}catch(_){}
+  },[]);
+
+  useEffect(()=>{
+    if(cards.length===0)return;
+    try{localStorage.setItem(STORAGE_KEY,JSON.stringify({cards,idx}));}catch(_){}
+  },[cards,idx]);
+
+  useEffect(()=>{
+    if(mode!=="loading")return;
+    const id=setInterval(()=>setLoadMsg(n=>(n+1)%LOAD_MSGS.length),2200);
+    return()=>clearInterval(id);
+  },[mode]);
+
+  useEffect(()=>{
+    const h=e=>{if(mode!=="review")return;if(e.key==="ArrowRight"&&idx<cards.length-1)setIdx(i=>i+1);if(e.key==="ArrowLeft"&&idx>0)setIdx(i=>i-1);};
+    window.addEventListener("keydown",h);return()=>window.removeEventListener("keydown",h);
+  },[mode,idx,cards.length]);
+
+  const robustParse=(raw)=>{
+    const ok=c=>c&&typeof c==="object"&&typeof c.text==="string"&&c.text.trim().length>10;
+    const clean=raw.replace(/```json|```/gi,"").replace(/[\u0000-\u0008\u000B-\u001F]/g," ").trim();
+    const am=clean.match(/\[[\s\S]*\]/);
+    if(am){
+      try{const r=JSON.parse(am[0]);if(Array.isArray(r)&&r.some(ok))return r.filter(ok);}catch(_){}
+      try{const s=am[0].replace(/:\s*"([\s\S]*?)"\s*([,\}])/g,(_,v,t)=>`:"${v.replace(/(?<!\\)"/g,'\\"')}"${t}`).replace(/,\s*([\}\]])/g,"$1");const r=JSON.parse(s);if(Array.isArray(r)&&r.some(ok))return r.filter(ok);}catch(_){}
+    }
+    const res=[];const pat=/\{[^{}]*"text"\s*:[^{}]*\}/gs;let m;
+    while((m=pat.exec(clean))!==null){try{const b=m[0].replace(/,\s*\}/g,"}").replace(/(?<!\\)\\(?!["\\/bfnrtu])/g,"\\\\");const o=JSON.parse(b);if(ok(o))res.push(o);}catch(_){const tM=m[0].match(/"text"\s*:\s*"([\s\S]+?)(?<!\\)",/);const eM=m[0].match(/"extra"\s*:\s*"([\s\S]+?)(?<!\\)",/);const gM=m[0].match(/"tags"\s*:\s*\[([\s\S]*?)\]/);if(tM){const tags=gM?gM[1].match(/"([^"]+)"/g)?.map(t=>t.replace(/"/g,""))||[]:[]; res.push({text:tM[1],extra:eM?.[1]||"",tags});}}}
+    return res.filter(ok);
+  };
+
+  const generate=async()=>{
+    if(inputText.trim().length<40){setError("Please paste at least 40 characters.");return;}
+    setError("");setMode("loading");setLoadMsg(0);
+    const nt=NOTE_TYPES.find(n=>n.id===noteType)?.label||"Clinical Notes";
+    try{
+      const raw=await callClaude(`NOTE TYPE: ${nt}\n\n${inputText}\n\nReturn ONLY a valid JSON array.`,SYSTEM_PROMPT);
+      const parsed=robustParse(raw);
+      if(!parsed.length){setError(`No cards found. Preview: "${raw.slice(0,200)}"`);setMode("input");return;}
+      setCards(parsed.map((c,i)=>({...c,id:Date.now()+i,tags:Array.isArray(c.tags)?c.tags:[],addedToAnki:false,isDeep:false})));
+      setIdx(0);setDone(false);setMode("review");
+    }catch(e){setError(`Generation failed: ${e.message}`);setMode("input");}
+  };
+
+  const goDeeper=async()=>{
+    if(deeperLoading)return;setDeeperLoading(true);
+    try{
+      const raw=await callClaude("Generate 3 deeper flashcards. Return ONLY a JSON array.",DEEPER_PROMPT(cards[idx].text));
+      const parsed=robustParse(raw);
+      if(parsed.length){
+        const nc=parsed.map((c,i)=>({...c,id:Date.now()+i,tags:Array.isArray(c.tags)?c.tags:[],addedToAnki:false,isDeep:true}));
+        setCards(prev=>{const u=[...prev];u.splice(idx+1,0,...nc);return u;});setIdx(idx+1);
+      }
+    }catch(_){}setDeeperLoading(false);
+  };
+
+  const toggleAdded=(id)=>setCards(p=>p.map(c=>c.id===id?{...c,addedToAnki:!c.addedToAnki}:c));
+  const reset=()=>{setMode("input");setCards([]);setInputText("");setIdx(0);setDone(false);try{localStorage.removeItem(STORAGE_KEY);}catch(_){}};
+  const addedCount=cards.filter(c=>c.addedToAnki).length;
+
+  if(mode==="input")return(
+    <div className="max-w-2xl mx-auto px-5 py-8">
+      <h2 className="text-2xl font-bold text-white mb-1">Paste your clinical notes</h2>
+      <p className="text-gray-500 text-sm mb-5">AI extracts teachable concepts &rarr; high-yield Cloze cards</p>
+      <div className="flex gap-2 mb-4 flex-wrap">
+        {NOTE_TYPES.map(nt=>(
+          <button key={nt.id} onClick={()=>setNoteType(nt.id)}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-sm transition-all ${noteType===nt.id?"border-blue-500 bg-blue-950 text-white":"border-gray-800 bg-gray-900 text-gray-400 hover:border-gray-700"}`}>
+            <span>{nt.icon}</span>{nt.label}
+          </button>
+        ))}
+      </div>
+      <textarea value={inputText} onChange={e=>setInputText(e.target.value)} placeholder="Paste round notes, ICU summary, or any clinical text here…"
+        className="w-full h-60 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3.5 text-gray-200 placeholder-gray-700 focus:outline-none focus:border-blue-500 resize-none font-mono text-sm leading-relaxed"/>
+      {error&&<p className="mt-2 text-sm text-red-400">⚠️ {error}</p>}
+      <button onClick={generate} disabled={inputText.trim().length<40}
+        className={`w-full mt-4 py-4 rounded-xl font-semibold text-base transition-all ${inputText.trim().length>=40?"bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-950":"bg-gray-800 text-gray-600 cursor-not-allowed"}`}>
+        ✨ Generate Flashcards
+      </button>
+      {(()=>{try{const s=localStorage.getItem(STORAGE_KEY);if(s){const{cards:sc}=JSON.parse(s);if(sc?.length)return(<button onClick={()=>{const{cards:sc,idx:si}=JSON.parse(localStorage.getItem(STORAGE_KEY));setCards(sc);setIdx(si||0);setMode("review");}} className="w-full mt-3 py-3 rounded-xl text-sm border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-white transition-all">💾 Resume saved session ({JSON.parse(s).cards?.length} cards)</button>);}}catch(_){}return null;})()}
     </div>
   );
 
-  if (mode === "loading") return (
-    <div className="min-h-screen bg-gray-950 flex flex-col items-center justify-center gap-5">
+  if(mode==="loading")return(
+    <div className="flex flex-col items-center justify-center py-32 gap-5">
       <div className="relative w-20 h-20">
-        <div className="absolute inset-0 rounded-full border-4 border-gray-800" />
-        <div className="absolute inset-0 rounded-full border-4 border-blue-500 border-t-transparent animate-spin" />
+        <div className="absolute inset-0 rounded-full border-4 border-gray-800"/>
+        <div className="absolute inset-0 rounded-full border-4 border-blue-500 border-t-transparent animate-spin"/>
         <div className="absolute inset-0 flex items-center justify-center text-3xl">🧠</div>
       </div>
       <div className="text-center">
@@ -331,137 +701,91 @@ export default function MediAnki() {
     </div>
   );
 
-  const card = cards[idx];
-  return (
-    <div className="min-h-screen bg-gray-950 text-gray-100 flex flex-col">
-      <header className="border-b border-gray-800 px-5 py-3.5 flex items-center gap-3 shrink-0">
-        <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center font-bold text-xs">Rx</div>
-        <span className="font-semibold text-white">MediAnki</span>
-        <span className="text-gray-700">·</span>
-        <span className="text-sm text-gray-500">Card {idx+1} of {cards.length}</span>
-        <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold ml-1 ${
-          addedCount === cards.length && cards.length > 0 ? "bg-emerald-950 border-emerald-700 text-emerald-300" : "bg-gray-900 border-gray-700 text-gray-500"
-        }`}>
-          <span>✓</span><span>{addedCount}/{cards.length} in Anki</span>
+  const card=cards[idx];
+  return(
+    <div className="flex flex-col">
+      <div className="h-1 bg-gray-800"><div className="h-full bg-blue-600 transition-all duration-300" style={{width:`${((idx+1)/cards.length)*100}%`}}/></div>
+      <main className="flex-1 flex flex-col max-w-2xl mx-auto w-full px-5 py-5">
+        <div className="flex items-center gap-2 mb-4">
+          <span className="text-sm text-gray-500">Card {idx+1} of {cards.length}</span>
+          <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full border text-xs font-semibold ${addedCount===cards.length&&cards.length>0?"bg-emerald-950 border-emerald-700 text-emerald-300":"bg-gray-900 border-gray-700 text-gray-500"}`}>✓ {addedCount}/{cards.length} in Anki</div>
+          <button onClick={reset} className="ml-auto text-xs text-gray-600 hover:text-gray-400">&larr; New Notes</button>
         </div>
-        <button onClick={reset} className="ml-auto text-xs text-gray-600 hover:text-gray-400 transition-colors">&larr; New Notes</button>
-      </header>
-      <div className="h-1 bg-gray-800 shrink-0">
-        <div className="h-full bg-blue-600 transition-all duration-300" style={{ width:`${((idx+1)/cards.length)*100}%` }} />
-      </div>
-      <main className="flex-1 flex flex-col max-w-2xl mx-auto w-full px-5 py-6">
-        <div className="flex items-center gap-2.5 bg-blue-950/50 border border-blue-900/60 rounded-xl px-4 py-3 mb-5">
-          <span className="text-xl">📖</span>
-          <p className="text-xs text-blue-300 leading-relaxed">
-            Copy each field &rarr; paste into Anki&apos;s <strong>Add Card</strong> dialog &rarr; tick <strong>✓ Added to Anki</strong>.
-            Use ← → arrow keys to navigate.
-          </p>
-        </div>
-        {card.isDeep && (
-          <div className="flex items-center gap-2 mb-3 px-3 py-2 bg-violet-950/60 border border-violet-800/60 rounded-xl">
-            <span className="text-sm">🔬</span>
-            <span className="text-xs text-violet-300 font-semibold">Deep Dive Card — generated from concept drill</span>
-          </div>
-        )}
-        <div className="rounded-2xl border border-gray-800 bg-gray-900 mb-3 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800 bg-gray-950/60">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-blue-500 inline-block" />
-              <span className="text-xs font-bold text-blue-400 uppercase tracking-widest">Field 1 — Text</span>
-              <span className="text-xs text-gray-600 ml-1">&rarr; "Text" in Anki</span>
+        {card.isDeep&&<div className="flex items-center gap-2 mb-3 px-3 py-2 bg-violet-950/60 border border-violet-800/60 rounded-xl"><span className="text-sm">🔬</span><span className="text-xs text-violet-300 font-semibold">Deep Dive Card</span></div>}
+        {[{label:"Field 1 — Text",color:"blue",content:<><p className="text-base text-gray-100 leading-relaxed"><ClozeText text={card.text}/></p><p className="mt-3 text-xs font-mono text-gray-600 bg-gray-950 rounded-lg px-3 py-2 select-all break-all">{card.text}</p></>,copy:card.text,copyLabel:"Text"},{label:"Field 2 — Extra",color:"emerald",content:<p className="text-sm text-gray-300 leading-relaxed">{card.extra}</p>,copy:card.extra,copyLabel:"Extra"},{label:"Field 3 — Tags",color:"violet",content:<div className="flex flex-wrap gap-2">{card.tags.map(t=><span key={t} className={`text-xs px-3 py-1 rounded-full border font-medium ${tagStyle(t)}`}>#{t}</span>)}</div>,copy:card.tags.join(" "),copyLabel:"Tags"}].map(f=>(
+          <div key={f.label} className="rounded-2xl border border-gray-800 bg-gray-900 mb-3 overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800 bg-gray-950/60">
+              <div className="flex items-center gap-2">
+                <span className={`w-2 h-2 rounded-full bg-${f.color}-500 inline-block`}/>
+                <span className={`text-xs font-bold text-${f.color}-400 uppercase tracking-widest`}>{f.label}</span>
+              </div>
+              <CopyButton text={f.copy} label={f.copyLabel}/>
             </div>
-            <CopyButton text={card.text} label="Text" />
+            <div className="px-5 py-4">{f.content}</div>
           </div>
-          <div className="px-5 py-4">
-            <p className="text-base text-gray-100 leading-relaxed"><ClozeText text={card.text} /></p>
-            <p className="mt-3 text-xs font-mono text-gray-600 bg-gray-950 rounded-lg px-3 py-2 select-all break-all">{card.text}</p>
-          </div>
-        </div>
-        <div className="rounded-2xl border border-gray-800 bg-gray-900 mb-3 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800 bg-gray-950/60">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-              <span className="text-xs font-bold text-emerald-400 uppercase tracking-widest">Field 2 — Extra</span>
-              <span className="text-xs text-gray-600 ml-1">&rarr; "Extra" in Anki</span>
-            </div>
-            <CopyButton text={card.extra} label="Extra" />
-          </div>
-          <div className="px-5 py-4">
-            <p className="text-sm text-gray-300 leading-relaxed">{card.extra}</p>
-          </div>
-        </div>
-        <div className="rounded-2xl border border-gray-800 bg-gray-900 mb-4 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800 bg-gray-950/60">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-violet-500 inline-block" />
-              <span className="text-xs font-bold text-violet-400 uppercase tracking-widest">Field 3 — Tags</span>
-              <span className="text-xs text-gray-600 ml-1">&rarr; "Tags" in Anki</span>
-            </div>
-            <CopyButton text={card.tags.join(" ")} label="Tags" />
-          </div>
-          <div className="px-5 py-4 flex flex-wrap gap-2">
-            {card.tags.map(t => (
-              <span key={t} className={`text-xs px-3 py-1 rounded-full border font-medium ${tagStyle(t)}`}>#{t}</span>
-            ))}
-          </div>
-        </div>
-        <div className="flex gap-3 mb-5">
-          <button onClick={() => toggleAdded(card.id)}
-            className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-sm border transition-all ${
-              card.addedToAnki ? "bg-emerald-600 border-emerald-600 text-white" : "bg-gray-900 border-gray-700 text-gray-400 hover:border-emerald-700 hover:text-emerald-400"
-            }`}>
-            {card.addedToAnki ? "✓ Added to Anki" : "☐ Mark as Added to Anki"}
+        ))}
+        <div className="flex gap-3 mb-4">
+          <button onClick={()=>toggleAdded(card.id)} className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-sm border transition-all ${card.addedToAnki?"bg-emerald-600 border-emerald-600 text-white":"bg-gray-900 border-gray-700 text-gray-400 hover:border-emerald-700 hover:text-emerald-400"}`}>
+            {card.addedToAnki?"✓ Added to Anki":"☐ Mark as Added to Anki"}
           </button>
-          <button onClick={goDeeper} disabled={deeperLoading}
-            className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm border transition-all ${
-              deeperLoading ? "bg-gray-800 border-gray-700 text-gray-600 cursor-not-allowed" : "bg-gray-900 border-violet-800 text-violet-400 hover:bg-violet-950 hover:border-violet-600"
-            }`}>
-            {deeperLoading ? "Generating…" : "🔬 Go Deeper"}
+          <button onClick={goDeeper} disabled={deeperLoading} className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm border transition-all ${deeperLoading?"bg-gray-800 border-gray-700 text-gray-600 cursor-not-allowed":"bg-gray-900 border-violet-800 text-violet-400 hover:bg-violet-950 hover:border-violet-600"}`}>
+            {deeperLoading?"Generating…":"🔬 Go Deeper"}
           </button>
         </div>
-        <div className="flex items-center gap-3 mt-auto">
-          <button onClick={() => setIdx(i => i-1)} disabled={idx === 0}
-            className={`flex-1 py-3 rounded-xl font-semibold text-sm border transition-all ${
-              idx === 0 ? "border-gray-800 text-gray-700 cursor-not-allowed" : "border-gray-700 text-gray-300 hover:border-gray-600 hover:text-white"
-            }`}>&larr; Previous</button>
-          {idx < cards.length - 1
-            ? <button onClick={() => setIdx(i => i+1)} className="flex-1 py-3 rounded-xl font-semibold text-sm bg-blue-600 hover:bg-blue-500 text-white transition-all">Next Card &rarr;</button>
-            : <button onClick={() => setDone(true)} className="flex-1 py-3 rounded-xl font-semibold text-sm bg-emerald-600 hover:bg-emerald-500 text-white transition-all">✓ All Done!</button>
-          }
+        <div className="flex gap-3">
+          <button onClick={()=>setIdx(i=>i-1)} disabled={idx===0} className={`flex-1 py-3 rounded-xl font-semibold text-sm border transition-all ${idx===0?"border-gray-800 text-gray-700 cursor-not-allowed":"border-gray-700 text-gray-300 hover:border-gray-600 hover:text-white"}`}>&larr; Previous</button>
+          {idx<cards.length-1?<button onClick={()=>setIdx(i=>i+1)} className="flex-1 py-3 rounded-xl font-semibold text-sm bg-blue-600 hover:bg-blue-500 text-white transition-all">Next Card &rarr;</button>:<button onClick={()=>setDone(true)} className="flex-1 py-3 rounded-xl font-semibold text-sm bg-emerald-600 hover:bg-emerald-500 text-white transition-all">✓ All Done!</button>}
         </div>
-        <div className="flex justify-center gap-1.5 mt-5 flex-wrap">
-          {cards.map((c, i) => (
-            <button key={c.id} onClick={() => setIdx(i)}
-              className={`w-2.5 h-2.5 rounded-full transition-all ${
-                i === idx ? "scale-125 " + (c.addedToAnki ? "bg-emerald-400" : "bg-blue-500")
-                : c.addedToAnki ? "bg-emerald-700" : c.isDeep ? "bg-violet-700" : "bg-gray-700"
-              }`} />
-          ))}
-        </div>
-        <div className="flex justify-center gap-4 mt-2.5">
-          <span className="flex items-center gap-1.5 text-xs text-gray-700"><span className="w-2 h-2 rounded-full bg-blue-500 inline-block"/>Current</span>
-          <span className="flex items-center gap-1.5 text-xs text-gray-700"><span className="w-2 h-2 rounded-full bg-emerald-700 inline-block"/>In Anki</span>
-          <span className="flex items-center gap-1.5 text-xs text-gray-700"><span className="w-2 h-2 rounded-full bg-violet-700 inline-block"/>Deep dive</span>
+        <div className="flex justify-center gap-1.5 mt-4 flex-wrap">
+          {cards.map((c,i)=>(<button key={c.id} onClick={()=>setIdx(i)} className={`w-2.5 h-2.5 rounded-full transition-all ${i===idx?"scale-125 "+(c.addedToAnki?"bg-emerald-400":"bg-blue-500"):c.addedToAnki?"bg-emerald-700":c.isDeep?"bg-violet-700":"bg-gray-700"}`}/>))}
         </div>
       </main>
-      {done && (
+      {done&&(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
           <div className="bg-gray-900 border border-gray-700 rounded-2xl p-8 max-w-sm w-full text-center shadow-2xl">
             <div className="text-5xl mb-4">🎉</div>
             <h2 className="text-xl font-bold text-white mb-1">All cards reviewed!</h2>
-            <p className="text-sm text-gray-400 mb-2">
-              <span className="text-emerald-400 font-bold">{addedCount}</span> of <span className="font-bold">{cards.length}</span> cards added to Anki.
-            </p>
-            {addedCount < cards.length && (
-              <p className="text-xs text-yellow-500 mb-4">⚠️ {cards.length - addedCount} card(s) not yet added — go back!</p>
-            )}
-            <div className="flex flex-col gap-2 mt-5">
-              <button onClick={() => setDone(false)} className="w-full py-3 bg-gray-800 hover:bg-gray-700 text-gray-300 font-semibold rounded-xl border border-gray-700">&larr; Go Back &amp; Finish</button>
-              <button onClick={reset} className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl">✓ Done — Generate New Cards</button>
+            <p className="text-sm text-gray-400 mb-2"><span className="text-emerald-400 font-bold">{addedCount}</span> of <span className="font-bold">{cards.length}</span> added to Anki.</p>
+            {addedCount<cards.length&&<p className="text-xs text-yellow-500 mb-4">⚠️ {cards.length-addedCount} card(s) not yet added</p>}
+            <div className="flex flex-col gap-2 mt-4">
+              <button onClick={()=>setDone(false)} className="w-full py-3 bg-gray-800 text-gray-300 font-semibold rounded-xl border border-gray-700">&larr; Go Back</button>
+              <button onClick={reset} className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl">✓ Generate New Cards</button>
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+export default function MediAnki() {
+  const [tab,setTab]=useState("cards");
+  const TABS=[{id:"cards",label:"🃏 Flashcards"},{id:"note",label:"📝 Clinical Note"},{id:"protocols",label:"📋 Protocols"}];
+  return(
+    <div className="min-h-screen bg-gray-950 text-gray-100">
+      <header className="border-b border-gray-800 px-5 py-3.5 flex items-center gap-3">
+        <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center font-bold text-xs">Rx</div>
+        <div>
+          <h1 className="font-semibold text-white leading-tight">MediAnki</h1>
+          <p className="text-gray-600 text-xs">Internal Medicine Resident Toolkit</p>
+        </div>
+        <div className="ml-auto flex items-center gap-1.5 bg-gray-900 border border-gray-800 rounded-full px-2.5 py-1">
+          <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"/>
+          <span className="text-xs text-gray-500">AI Ready</span>
+        </div>
+      </header>
+      <nav className="border-b border-gray-800 px-4 flex gap-1">
+        {TABS.map(t=>(
+          <button key={t.id} onClick={()=>setTab(t.id)}
+            className={`px-4 py-3 text-sm font-medium border-b-2 transition-all ${tab===t.id?"border-blue-500 text-white":"border-transparent text-gray-500 hover:text-gray-300"}`}>
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      {tab==="cards"&&<FlashcardView/>}
+      {tab==="note"&&<ClinicalNoteView/>}
+      {tab==="protocols"&&<ProtocolsView/>}
     </div>
   );
 }
