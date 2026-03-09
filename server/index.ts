@@ -4,6 +4,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { setupAuth, registerAuthRoutes } from "./replit_integrations/auth";
 import { registerRoutes } from "./routes";
+import { db } from "./db";
+import { analyticsEvents } from "../shared/schema";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +19,18 @@ app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: true }));
 
 app.get("/health", (_req, res) => res.json({ status: "ok", port: PORT, env: process.env.NODE_ENV }));
+
+const seenSessions = new Set<string>();
+app.use((req: any, _res, next) => {
+  if (req.path.startsWith("/api") || req.path.startsWith("/assets")) return next();
+  const sid = req.sessionID;
+  if (sid && !seenSessions.has(sid)) {
+    seenSessions.add(sid);
+    const userId = req.user?.claims?.sub || null;
+    db.insert(analyticsEvents).values({ eventType: "pageview", userId, sessionId: sid }).catch(() => {});
+  }
+  next();
+});
 
 app.listen(PORT, "0.0.0.0", async () => {
   console.log(`MediAnki server listening on port ${PORT}`);

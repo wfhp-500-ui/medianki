@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 
 const C = {
@@ -302,7 +302,9 @@ function generateNote(patient, options) {
 }
 
 export default function RoundingView() {
-  const [patients, setPatients] = useState(SAMPLE_PATIENTS);
+  const [patients, setPatients] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
   const [confirmDischargeId, setConfirmDischargeId] = useState(null);
@@ -329,12 +331,41 @@ export default function RoundingView() {
   const [newTaskText, setNewTaskText] = useState("");
   const [newAbx, setNewAbx] = useState({ name:"", startDate:TODAY, targetDays:"" });
 
+  useEffect(() => {
+    fetch("/api/patients", { credentials:"include" })
+      .then((r) => {
+        if (r.status === 401) { setIsAuthenticated(false); setPatients(SAMPLE_PATIENTS); setIsLoading(false); return null; }
+        return r.json();
+      })
+      .then((data) => { if (data) { setPatients(data); setIsLoading(false); } })
+      .catch(() => { setPatients(SAMPLE_PATIENTS); setIsLoading(false); });
+  }, []);
+
+  const savePatientToDb = useCallback((updatedPatient) => {
+    if (!isAuthenticated) return;
+    const { _dbId, ...patientData } = updatedPatient;
+    if (_dbId) {
+      fetch(`/api/patients/${_dbId}`, { method:"PUT", credentials:"include", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ patientData }) }).catch(()=>{});
+    }
+  }, [isAuthenticated]);
+
   const patient = patients.find((p) => p.id === selectedId);
 
-  const updatePatient = (id, fn) => setPatients((prev) => prev.map((p) => p.id === id ? fn({ ...p }) : p));
+  const updatePatient = useCallback((id, fn) => {
+    setPatients((prev) => {
+      const next = prev.map((p) => p.id === id ? fn({ ...p }) : p);
+      const updated = next.find((p) => p.id === id);
+      if (updated) savePatientToDb(updated);
+      return next;
+    });
+  }, [savePatientToDb]);
 
   const handleDischarge = (id) => {
-    setPatients((prev) => prev.filter((p) => p.id !== id));
+    const p = patients.find((pt) => pt.id === id);
+    if (p?._dbId && isAuthenticated) {
+      fetch(`/api/patients/${p._dbId}`, { method:"DELETE", credentials:"include" }).catch(()=>{});
+    }
+    setPatients((prev) => prev.filter((pt) => pt.id !== id));
     setConfirmDischargeId(null);
     if (selectedId === id) setSelectedId(null);
   };
@@ -364,7 +395,7 @@ export default function RoundingView() {
     setNewConsult({ specialty:"", note:"" }); setShowAddConsult(false);
   };
 
-  const handleAddPatient = () => {
+  const handleAddPatient = async () => {
     const np = {
       id: Date.now(), name:newPatient.name, age:parseInt(newPatient.age)||0, gender:newPatient.gender,
       room:newPatient.room, admitDate:TODAY, dx:newPatient.dx,
@@ -372,7 +403,15 @@ export default function RoundingView() {
       allergies: newPatient.allergies.split(",").map((s)=>s.trim()).filter(Boolean),
       code:"Full Code", labs:[], cultures:[], assessments:[], imaging:[], consults:[], antibiotics:[], tasks:[],
     };
-    setPatients((prev) => [...prev, np]);
+    if (isAuthenticated) {
+      try {
+        const r = await fetch("/api/patients", { method:"POST", credentials:"include", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ patientData: np }) });
+        const saved = await r.json();
+        setPatients((prev) => [...prev, saved]);
+      } catch { setPatients((prev) => [...prev, np]); }
+    } else {
+      setPatients((prev) => [...prev, np]);
+    }
     setNewPatient({ name:"", age:"", gender:"M", room:"", dx:"", pmh:"", allergies:"" });
     setShowAddPatient(false);
   };
@@ -437,6 +476,14 @@ export default function RoundingView() {
     setCopied(true); setTimeout(()=>setCopied(false), 2000);
   };
 
+  if (isLoading) {
+    return (
+      <div style={{ ...S.app, display:"flex", alignItems:"center", justifyContent:"center", minHeight:200 }}>
+        <div style={{ color:C.textMuted, fontSize:14 }}>Loading patients...</div>
+      </div>
+    );
+  }
+
   /* ── Patient List View ── */
   if (!selectedId) {
     return (
@@ -450,6 +497,11 @@ export default function RoundingView() {
         </div>
 
         <div style={S.body}>
+          {!isAuthenticated && (
+            <div style={{ background:C.warningLight, border:`1px solid ${C.warning}`, borderRadius:10, padding:"10px 14px", marginBottom:12, fontSize:12, color:C.warning, fontWeight:600, display:"flex", alignItems:"center", gap:8 }}>
+              <span>⚠️</span> Sign in to save your patients across sessions. Currently showing demo data.
+            </div>
+          )}
           <div style={{ fontSize:12, fontWeight:600, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.06em", marginBottom:10 }}>My Patients</div>
 
           {patients.map((p) => (

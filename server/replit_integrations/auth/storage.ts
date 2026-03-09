@@ -16,13 +16,14 @@ class AuthStorage implements IAuthStorage {
   }
 
   async upsertUser(userData: UpsertUser): Promise<User> {
+    const { isAdmin, ...safeUpdate } = userData as any;
     const [user] = await db
       .insert(users)
       .values(userData)
       .onConflictDoUpdate({
         target: users.id,
         set: {
-          ...userData,
+          ...safeUpdate,
           updatedAt: new Date(),
         },
       })

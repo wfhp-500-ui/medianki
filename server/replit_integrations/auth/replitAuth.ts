@@ -7,6 +7,8 @@ import type { Express, RequestHandler } from "express";
 import memoize from "memoizee";
 import connectPg from "connect-pg-simple";
 import { authStorage } from "./storage";
+import { db } from "../../db";
+import { analyticsEvents } from "../../../shared/schema";
 
 const getOidcConfig = memoize(
   async () => {
@@ -58,6 +60,9 @@ async function upsertUser(claims: any) {
     lastName: claims["last_name"],
     profileImageUrl: claims["profile_image_url"],
   });
+  try {
+    await db.insert(analyticsEvents).values({ eventType: "signin", userId: claims["sub"] });
+  } catch {}
 }
 
 export async function setupAuth(app: Express) {
