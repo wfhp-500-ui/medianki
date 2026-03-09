@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 
 const SYSTEM_PROMPT = `You are an expert medical education AI for Internal Medicine residents preparing for clinical practice and board exams (USMLE Step 3, ABIM). Your job is to read clinical notes and extract the UNDERLYING TEACHABLE CONCEPTS — then turn those concepts into high-yield flashcards. You are NOT summarizing the patient. You are teaching medicine. The clinical note is only a TRIGGER to identify which concept needs a card. The card itself must be about the CONCEPT, not the patient. ABSOLUTE RULES: 1. NEVER put patient-specific lab values, vitals, or numbers in any card. Only canonical thresholds allowed. 2. NEVER name or describe the patient. 3. Cloze format: {{c1::answer}}, {{c2::answer}}, {{c3::answer}} — max 3 per card. 4. Content priority: Pathophysiology > Next Best Step > Diagnostic Criteria > Differential Distinguishers > Pharmacology. 5. Every card: text (cloze sentence), extra (3-5 attending-level sentences), tags (1-3 strings). 6. Generate 6-12 cards. Output ONLY a raw JSON array. No markdown. Valid tags: Cardiology, Nephrology, Neurology, Pulmonology, GI, Endocrinology, InfectiousDisease, Hematology, Rheumatology, Oncology, CriticalCare, ICU, Pharmacology, Pathophysiology, ACS, CHF, CKD, Sepsis, Arrhythmia, Electrolytes, HemOnc, Procedures, EBM`;
 const DEEPER_PROMPT = t => `You are an expert medical education AI for Internal Medicine residents. A resident is studying: "${t}". Generate exactly 3 NEW deeper flashcards on this concept. Focus on sub-mechanisms, nuances, exceptions, mimics, or pharmacology. Rules: Cloze format {{c1::answer}} max 3/card, NO patient numbers, every card has text/extra/tags. Output ONLY a raw JSON array of 3 cards. No markdown.`;
@@ -17,6 +17,45 @@ const tagStyle = t => TAG_STYLES[t] || TAG_STYLES.default;
 const NOTE_TYPES = [{id:"rounds",label:"Round Notes",icon:"📋"},{id:"icu",label:"ICU Transfer",icon:"🏥"},{id:"uptodate",label:"Literature",icon:"📚"},{id:"other",label:"Other",icon:"📄"}];
 const STORAGE_KEY = "medianki_session";
 const API_KEY = import.meta.env.VITE_ANTHROPIC_KEY;
+
+const CLINICAL_NOTE_PROMPT = `You are an expert Internal Medicine physician. A resident has given you raw, unstructured clinical information — bullet points, quick phrases, lab values, vitals, exam findings, anything. Your job is to turn it into a clean, properly formatted clinical note.
+
+OUTPUT FORMAT (use this exact structure):
+PRESENTATION:
+[Describe presenting complaints and relevant positives. List negatives by system.]
+
+Past History:
+[Surgeries, transfusions, allergies, comorbidities]
+
+> Upon assessment:
+Patient seen conscious, alert, oriented, GCS [x]
+Vital signs:
+BP: [x]   P: [x]   O2SAT: [x]% on [device]
+Chest: [findings]
+CVS: [findings]
+Abdomen: [findings]
+CNS: [findings]
+L.L: [findings]
+VBG: PH: [x]   PCO2: [x]   HCO3: [x]   Lactate: [x]
+
+> Investigation:
+[Labs in the standard format: WBC, Hb, PLT / Na, K, BUN, Cr / etc.]
+ECG: [x]
+Chest X-ray: [x]
+[Other imaging if mentioned]
+
+> Impression:
+[Concise clinical impression — diagnosis, acuity, stability]
+
+> Plan:
+[Management plan based on the impression]
+
+RULES:
+- If a value is not provided, write __ for that field (do not omit the field)
+- Do not invent clinical findings — only use what was provided
+- Use standard medical abbreviations
+- Output ONLY the note text. No preamble, no explanation.`;
+
 
 const SX_GROUPS = [
   {id:"const", items:["Fever","Night sweating","Loss of weight","Loss of appetite"]},
@@ -343,170 +382,85 @@ function CopyButton({text,label,sm}) {
 
 // ─── CLINICAL NOTE VIEW ───────────────────────────────────────────────────────
 function ClinicalNoteView() {
-  const initSx=()=>{const s={};SX_GROUPS.forEach(g=>g.items.forEach(i=>{s[i]={positive:false,detail:""};}));return s;};
-  const [sx,setSx]=useState(initSx);
-  const [vitals,setVitals]=useState({bp:"",pulse:"",o2sat:"",device:"RA"});
-  const [exam,setExam]=useState({gcs:"15/15",chest:"EBAE, no added sounds",cvs:"S1, S2, no murmur",abdomen:"Soft and lax, no tenderness, no distention",cns:"Normal power in all limbs 5/5, normal tone, normal coordination, intact visual field",ll:"No LL edema, no signs of DVT"});
-  const [vbg,setVbg]=useState({ph:"",pco2:"",hco3:"",lactate:""});
-  const [labs,setLabs]=useState({wbc:"",hb:"",plt:"",na:"",k:"",bun:"",cr:"",albumin:"",biliT:"",biliD:"",ast:"",alt:"",amylase:"",troponin:"",ckmb:"",cpk:"",ptt:"",pt:"",inr:""});
-  const [img,setImg]=useState({ecg:"",cxr:"",ct:""});
-  const [hx,setHx]=useState({surgery:false,surgeryD:"",transfusion:false,allergy:false,allergyD:""});
-  const [impression,setImpression]=useState("");
+  const [mode,setMode]=useState("input");
+  const [inputText,setInputText]=useState("");
+  const [note,setNote]=useState("");
+  const [error,setError]=useState("");
+  const [loadMsg,setLoadMsg]=useState(0);
 
-  const toggleSx=(item)=>setSx(p=>({...p,[item]:{...p[item],positive:!p[item].positive}}));
-  const setSxD=(item,v)=>setSx(p=>({...p,[item]:{...p[item],detail:v}}));
+  const LOAD_MSGS=["Structuring your note…","Writing clinical prose…","Formatting sections…","Reviewing for completeness…","Finalizing output…"];
 
-  const note=useCallback(()=>{
-    let n="PRESENTATION:\n\n";
-    const pos=Object.entries(sx).filter(([,v])=>v.positive);
-    if(pos.length){pos.forEach(([item,v])=>{n+=`✦ ${v.detail||item}\n`;});n+="\n";}
-    SX_GROUPS.forEach(g=>{
-      const negs=g.items.filter(i=>!sx[i].positive);
-      if(negs.length) n+=`No ${negs.join(", ").toLowerCase()}\n`;
-    });
-    n+="\n";
-    if(!hx.surgery&&!hx.transfusion) n+="No history of surgeries or blood transfusion\n";
-    else{
-      n+=hx.surgery?`History of surgeries: ${hx.surgeryD||"..."}\n`:"No history of surgeries\n";
-      n+=hx.transfusion?"History of blood transfusion\n":"No history of blood transfusion\n";
-    }
-    n+=hx.allergy?`Allergic to: ${hx.allergyD||"..."}\n`:"Not known to have allergies\n";
-    n+=`\n> Upon assessment:\nPatient seen conscious, alert, oriented, GCS ${exam.gcs}\nVital signs:\nBP: ${vitals.bp||"__"}   P: ${vitals.pulse||"__"}   O2SAT: ${vitals.o2sat||"__"}% on ${vitals.device}\n`;
-    n+=`Chest: ${exam.chest}\nCVS: ${exam.cvs}\nAbdomen: ${exam.abdomen}\nCNS: ${exam.cns}\nL.L: ${exam.ll}\n`;
-    n+=`VBG: PH: ${vbg.ph||"__"}   PCO2: ${vbg.pco2||"__"}   HCO3: ${vbg.hco3||"__"}   Lactate: ${vbg.lactate||"__"}\n`;
-    n+=`\n> Investigation:\nWBC: ${labs.wbc||"__"}   Hb: ${labs.hb||"__"}   PLT: ${labs.plt||"__"}\n`;
-    n+=`Na: ${labs.na||"__"}   K: ${labs.k||"__"}   BUN: ${labs.bun||"__"}   Cr: ${labs.cr||"__"}\n`;
-    n+=`Albumin: ${labs.albumin||"__"}\nBilirubin T: ${labs.biliT||"__"}, D: ${labs.biliD||"__"}\nAST: ${labs.ast||"__"}\nALT: ${labs.alt||"__"}\nAmylase: ${labs.amylase||"__"}\n`;
-    n+=`Troponin: ${labs.troponin||"__"}, CK-MB: ${labs.ckmb||"__"}, CK-CPK: ${labs.cpk||"__"}\nPTT: ${labs.ptt||"__"}, PT: ${labs.pt||"__"}, INR: ${labs.inr||"__"}\n`;
-    n+=`\nECG: ${img.ecg||"__"}\nChest X-ray: ${img.cxr||"__"}\nCT Head: ${img.ct||"__"}\n`;
-    n+=`\n> Impression:\n${impression||"..."}\n\n> Plan:\nSee nursing task\n`;
-    return n;
-  },[sx,vitals,exam,vbg,labs,img,hx,impression]);
+  useEffect(()=>{
+    if(mode!=="loading")return;
+    const id=setInterval(()=>setLoadMsg(n=>(n+1)%LOAD_MSGS.length),2000);
+    return()=>clearInterval(id);
+  },[mode]);
 
-  const inp=(val,setFn,k)=>(
-    <input value={val[k]} onChange={e=>setFn(p=>({...p,[k]:e.target.value}))}
-      className="bg-gray-950 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-blue-500 w-full"/>
+  const generate=async()=>{
+    if(inputText.trim().length<10){setError("Please enter at least a few words about the patient.");return;}
+    setError("");setMode("loading");setLoadMsg(0);
+    try{
+      const raw=await callClaude(inputText,CLINICAL_NOTE_PROMPT);
+      setNote(raw.trim());setMode("result");
+    }catch(e){setError(`Failed: ${e.message}`);setMode("input");}
+  };
+
+  if(mode==="input")return(
+    <div className="max-w-2xl mx-auto px-5 py-8">
+      <h2 className="text-2xl font-bold text-white mb-1">Generate Clinical Note</h2>
+      <p className="text-gray-500 text-sm mb-2">Type or paste anything — bullet points, labs, a quick summary, raw vitals. The AI will write a full structured note.</p>
+      <div className="mb-4 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">
+        <p className="text-xs text-gray-500 leading-relaxed">
+          <span className="text-gray-400 font-semibold">Examples of what you can paste:</span><br/>
+          • "58M, chest pain 2h, diaphoretic. BP 90/60, HR 110. Trop 0.8. ECG: ST elevation V1-V4. No allergies."<br/>
+          • "Female 34y SOB + fever 3 days. WBC 18, CXR right lower lobe consolidation. SpO2 91% on RA."<br/>
+          • Bullet points, rough notes, anything — the AI will structure it.
+        </p>
+      </div>
+      <textarea value={inputText} onChange={e=>setInputText(e.target.value)}
+        placeholder="Paste or type your raw clinical info here…"
+        className="w-full h-64 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3.5 text-gray-200 placeholder-gray-700 focus:outline-none focus:border-blue-500 resize-none font-mono text-sm leading-relaxed"/>
+      {error&&<p className="mt-2 text-sm text-red-400">⚠️ {error}</p>}
+      <button onClick={generate} disabled={inputText.trim().length<10}
+        className={`w-full mt-4 py-4 rounded-xl font-semibold text-base transition-all ${inputText.trim().length>=10?"bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-950":"bg-gray-800 text-gray-600 cursor-not-allowed"}`}>
+        ✨ Generate Clinical Note
+      </button>
+    </div>
   );
-  const inpW=(val,setFn,k,placeholder,w="w-20")=>(
-    <input value={val[k]} onChange={e=>setFn(p=>({...p,[k]:e.target.value}))} placeholder={placeholder}
-      className={`bg-gray-950 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-blue-500 ${w}`}/>
+
+  if(mode==="loading")return(
+    <div className="flex flex-col items-center justify-center py-32 gap-5">
+      <div className="relative w-20 h-20">
+        <div className="absolute inset-0 rounded-full border-4 border-gray-800"/>
+        <div className="absolute inset-0 rounded-full border-4 border-emerald-500 border-t-transparent animate-spin"/>
+        <div className="absolute inset-0 flex items-center justify-center text-3xl">📝</div>
+      </div>
+      <div className="text-center">
+        <h2 className="text-xl font-semibold text-white mb-1">Writing Clinical Note…</h2>
+        <p className="text-sm text-emerald-400">{LOAD_MSGS[loadMsg]}</p>
+      </div>
+    </div>
   );
 
   return(
-    <div className="max-w-5xl mx-auto px-4 py-5">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* LEFT: Form */}
-        <div className="space-y-3">
-          {/* Symptoms */}
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Symptoms — tap to mark positive</p>
-            {SX_GROUPS.map(g=>(
-              <div key={g.id} className="mb-3">
-                <div className="flex flex-wrap gap-1.5 mb-1.5">
-                  {g.items.map(item=>(
-                    <button key={item} onClick={()=>toggleSx(item)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${sx[item].positive?"bg-orange-950 border-orange-600 text-orange-200":"bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-600"}`}>
-                      {sx[item].positive?"✦ ":""}{item}
-                    </button>
-                  ))}
-                </div>
-                {g.items.filter(i=>sx[i].positive).map(item=>(
-                  <input key={item} value={sx[item].detail} onChange={e=>setSxD(item,e.target.value)}
-                    placeholder={`Describe: ${item.toLowerCase()}...`}
-                    className="w-full mb-1 bg-gray-950 border border-orange-800/50 rounded-lg px-3 py-1.5 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:border-orange-600"/>
-                ))}
-              </div>
-            ))}
-          </div>
-
-          {/* History */}
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Past History</p>
-            <div className="space-y-2">
-              {[{k:"surgery",label:"History of surgeries"},{k:"transfusion",label:"Blood transfusion"},{k:"allergy",label:"Allergies"}].map(({k,label})=>(
-                <div key={k}>
-                  <button onClick={()=>setHx(p=>({...p,[k]:!p[k]}))}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${hx[k]?"bg-orange-950 border-orange-600 text-orange-200":"bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-600"}`}>
-                    {hx[k]?"✦ ":""}{label}
-                  </button>
-                  {hx[k]&&k!=="transfusion"&&(
-                    <input value={hx[k==="surgery"?"surgeryD":"allergyD"]} onChange={e=>setHx(p=>({...p,[k==="surgery"?"surgeryD":"allergyD"]:e.target.value}))}
-                      placeholder={`Specify ${k}...`}
-                      className="ml-2 bg-gray-950 border border-orange-800/50 rounded-lg px-3 py-1 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:border-orange-600 w-48"/>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Vitals */}
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Vital Signs</p>
-            <div className="grid grid-cols-2 gap-2">
-              {[["bp","BP (e.g. 120/80)"],["pulse","Pulse (e.g. 88)"],["o2sat","O2 Sat (e.g. 97)"],["device","Device (RA/2L/4L)"]].map(([k,ph])=>(
-                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{ph.split(" ")[0]}</label>{inpW(vitals,setVitals,k,ph,"w-full")}</div>
-              ))}
-            </div>
-          </div>
-
-          {/* Exam */}
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Examination</p>
-            <div className="space-y-2">
-              {[["gcs","GCS"],["chest","Chest"],["cvs","CVS"],["abdomen","Abdomen"],["cns","CNS"],["ll","Lower Limbs"]].map(([k,label])=>(
-                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{label}</label>{inp(exam,setExam,k)}</div>
-              ))}
-            </div>
-          </div>
-
-          {/* VBG */}
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">VBG</p>
-            <div className="grid grid-cols-4 gap-2">
-              {[["ph","PH"],["pco2","PCO2"],["hco3","HCO3"],["lactate","Lactate"]].map(([k,l])=>(
-                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{l}</label>{inpW(vbg,setVbg,k,l,"w-full")}</div>
-              ))}
-            </div>
-          </div>
-
-          {/* Labs */}
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Investigations</p>
-            <div className="grid grid-cols-3 gap-2">
-              {[["wbc","WBC"],["hb","Hb"],["plt","PLT"],["na","Na"],["k","K"],["bun","BUN"],["cr","Cr"],["albumin","Albumin"],["biliT","Bili T"],["biliD","Bili D"],["ast","AST"],["alt","ALT"],["amylase","Amylase"],["troponin","Troponin"],["ckmb","CK-MB"],["cpk","CPK"],["ptt","PTT"],["pt","PT"],["inr","INR"]].map(([k,l])=>(
-                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{l}</label>{inpW(labs,setLabs,k,l,"w-full")}</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-gray-800">
-              {[["ecg","ECG"],["cxr","CXR"],["ct","CT Head"]].map(([k,l])=>(
-                <div key={k}><label className="text-xs text-gray-600 mb-0.5 block">{l}</label>{inpW(img,setImg,k,l,"w-full")}</div>
-              ))}
-            </div>
-          </div>
-
-          {/* Impression */}
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2">Impression</p>
-            <textarea value={impression} onChange={e=>setImpression(e.target.value)} rows={3} placeholder="e.g. 58M with NSTEMI, anterior wall. Hemodynamically stable..."
-              className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:border-blue-500 resize-none"/>
-          </div>
+    <div className="max-w-2xl mx-auto px-5 py-6">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <h2 className="text-lg font-bold text-white">Clinical Note</h2>
+          <p className="text-xs text-gray-500">AI-generated from your input</p>
         </div>
-
-        {/* RIGHT: Note Preview */}
-        <div className="lg:sticky lg:top-4 lg:self-start">
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800 bg-gray-950/60">
-              <div>
-                <p className="font-semibold text-white text-sm">Clinical Note Preview</p>
-                <p className="text-xs text-gray-600">Updates live as you fill the form</p>
-              </div>
-              <CopyButton text={note()} label="Full Note"/>
-            </div>
-            <pre className="px-4 py-4 text-xs text-gray-300 font-mono whitespace-pre-wrap leading-relaxed overflow-y-auto" style={{maxHeight:"75vh"}}>
-              {note()}
-            </pre>
-          </div>
+        <div className="flex gap-2">
+          <CopyButton text={note} label="Full Note"/>
+          <button onClick={()=>{setMode("input");setNote("");setInputText("");}}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-white transition-all">
+            ← New Note
+          </button>
         </div>
+      </div>
+      <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
+        <pre className="px-5 py-5 text-sm text-gray-200 font-mono whitespace-pre-wrap leading-relaxed overflow-y-auto" style={{maxHeight:"75vh"}}>
+          {note}
+        </pre>
       </div>
     </div>
   );
