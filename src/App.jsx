@@ -18,43 +18,72 @@ const NOTE_TYPES = [{id:"rounds",label:"Round Notes",icon:"📋"},{id:"icu",labe
 const STORAGE_KEY = "medianki_session";
 const API_KEY = import.meta.env.VITE_ANTHROPIC_KEY;
 
-const CLINICAL_NOTE_PROMPT = `You are an expert Internal Medicine physician. A resident has given you raw, unstructured clinical information — bullet points, quick phrases, lab values, vitals, exam findings, anything. Your job is to turn it into a clean, properly formatted clinical note.
+const CLINICAL_NOTE_PROMPT = `You are an expert Internal Medicine physician writing a formal ward clinical note. A resident has given you raw unstructured clinical info. Produce the note in EXACTLY the format below.
 
-OUTPUT FORMAT (use this exact structure):
-PRESENTATION:
-[Describe presenting complaints and relevant positives. List negatives by system.]
+SYMPTOM GROUPS — always output all 5 lines in PRESENTATION:
+- Constitutional: Fever, night sweating, loss of weight, loss of appetite
+- Resp/Cardiac: SOB, cough, chest pain, palpitation
+- GI: Abdominal pain, N/V, change in bowel habits
+- GU: Dysuria, change of urine color
+- Neuro: LOC, convulsion, weakness, dysphagia
 
-Past History:
-[Surgeries, transfusions, allergies, comorbidities]
+For each group: if a symptom is POSITIVE list it first as "✦ [symptom with detail]", then write the "No ..." line for the remaining symptoms. If ALL negative, write the full "No ..." line. Default exam findings are listed below — only override if the resident explicitly states an abnormal finding.
+
+OUTPUT (copy this structure exactly, no extra headings, no markdown):
+
+PRESENTATION :
+
+
+[positive ✦ lines here if any — omit this block if none]
+No fever , night sweating , loss of weight , loss of appetite
+No SOB , cough , chest pain , palpitation
+No abdominal pain , N/V , change in bowel habits
+No dysuria or change of urine color
+No LOC , convulsion , weakness , dysphagia
+
+
+[surgery/transfusion line — default: No history of surgeries or blood transfusion]
+[allergy line — default: Not known to have allergies]
 
 > Upon assessment:
-Patient seen conscious, alert, oriented, GCS [x]
+Patient seen conscious , alert , oriented , GCS 15/15
 Vital signs:
-BP: [x]   P: [x]   O2SAT: [x]% on [device]
-Chest: [findings]
-CVS: [findings]
-Abdomen: [findings]
-CNS: [findings]
-L.L: [findings]
-VBG: PH: [x]   PCO2: [x]   HCO3: [x]   Lactate: [x]
+BP: [value or blank]   P: [value or blank]   O2SAT: [value or blank] on [device or RA]
+Chest: EBAE , no added sounds
+CVS: S1,S2 , no murmur
+Abdomen: soft and lax , no tenderness , no distention
+CNS: normal power in all limbs 5/5 , normal tone , normal coordination , intact visual field
+L.L: no L.L edema , no signs of DVT
+VBG: PH: [value or blank]   PCO2: [value or blank]   HCO3: [value or blank]   Lactate: [value or blank]
 
 > Investigation:
-[Labs in the standard format: WBC, Hb, PLT / Na, K, BUN, Cr / etc.]
-ECG: [x]
-Chest X-ray: [x]
-[Other imaging if mentioned]
+WBC: [value or blank]   Hb: [value or blank]   PLT: [value or blank]
+Na: [value or blank]   K: [value or blank]   BUN: [value or blank]   Cr: [value or blank]
+Albumin: [value or blank]
+Bilirubin T: [value or blank] , D: [value or blank]
+AST: [value or blank]
+ALT: [value or blank]
+Amylase: [value or blank]
+Troponin: [value or blank] , CK-MB: [value or blank] , CK-CPK: [value or blank]
+PTT: [value or blank] , PT: [value or blank] , INR: [value or blank]
+
+ECG: [findings or blank]
+
+Chest X-ray: [findings or blank]
+
+CT Head: [findings or blank]
 
 > Impression:
-[Concise clinical impression — diagnosis, acuity, stability]
+[clinical impression]
 
 > Plan:
-[Management plan based on the impression]
+see nursing task
 
 RULES:
-- If a value is not provided, write __ for that field (do not omit the field)
-- Do not invent clinical findings — only use what was provided
-- Use standard medical abbreviations
-- Output ONLY the note text. No preamble, no explanation.`;
+- Leave values BLANK (label and colon only) when not provided — never write __ or N/A
+- Do NOT invent any clinical data
+- Do NOT add text outside this format
+- Output ONLY the note`;
 
 
 const SX_GROUPS = [
