@@ -871,8 +871,14 @@ function FlashcardView() {
 export default function MediAnki() {
   const {user,isLoading,isAuthenticated,logout}=useAuth();
   const [tab,setTab]=useState("cards");
-  const baseTabs=[{id:"cards",label:"🃏 Flashcards"},{id:"note",label:"📝 Clinical Note"},{id:"protocols",label:"📋 Protocols"},{id:"tools",label:"🔬 Tools"},{id:"rounding",label:"🏥 Rounding"}];
-  const TABS=user?.isAdmin?[...baseTabs,{id:"admin",label:"⚙️ Admin"}]:baseTabs;
+  const baseTabs=[
+    {id:"cards",emoji:"🃏",label:"Flashcards"},
+    {id:"note",emoji:"📝",label:"Clinical Note"},
+    {id:"protocols",emoji:"📋",label:"Protocols"},
+    {id:"tools",emoji:"🔬",label:"Tools"},
+    {id:"rounding",emoji:"🏥",label:"Rounding"},
+  ];
+  const TABS=user?.isAdmin?[...baseTabs,{id:"admin",emoji:"⚙️",label:"Admin"}]:baseTabs;
 
   if(isLoading)return(
     <div className="min-h-screen bg-gray-950 flex items-center justify-center">
@@ -888,35 +894,36 @@ export default function MediAnki() {
   const displayName=user?.firstName||(user?.email?.split("@")[0])||"Resident";
 
   return(
-    <div className="min-h-screen bg-gray-950 text-gray-100">
-      <header className="border-b border-gray-800 px-5 py-3.5 flex items-center gap-3">
-        <img src="/logo.png" className="h-8 w-8 rounded-xl object-cover" alt="MediAnki"/>
-        <div>
-          <h1 className="font-semibold text-white leading-tight">MediAnki</h1>
-          <p className="text-gray-600 text-xs">Internal Medicine Resident Toolkit</p>
+    <div className="min-h-screen bg-gray-950 text-gray-100 overflow-x-hidden">
+      <header className="border-b border-gray-800 px-3 py-2.5 sm:px-5 sm:py-3.5 flex items-center gap-2 sm:gap-3">
+        <img src="/logo.png" className="h-8 w-8 flex-shrink-0 rounded-xl object-cover" alt="MediAnki"/>
+        <div className="min-w-0">
+          <h1 className="font-semibold text-white leading-tight text-sm sm:text-base">MediAnki</h1>
+          <p className="text-gray-600 text-xs truncate">Internal Medicine Resident Toolkit</p>
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-2 flex-shrink-0">
           <div className="hidden sm:flex items-center gap-1.5 bg-gray-900 border border-gray-800 rounded-full px-2.5 py-1">
             <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"/>
             <span className="text-xs text-gray-500">AI Ready</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {user?.profileImageUrl
               ?<img src={user.profileImageUrl} alt={displayName} className="w-7 h-7 rounded-full border border-gray-700"/>
               :<div className="w-7 h-7 rounded-full bg-blue-700 flex items-center justify-center text-xs font-bold text-white">{displayName[0].toUpperCase()}</div>
             }
             <span className="text-xs text-gray-400 hidden sm:block">{displayName}</span>
           </div>
-          <button onClick={()=>logout()} className="text-xs text-gray-600 hover:text-gray-400 border border-gray-800 hover:border-gray-700 px-2.5 py-1.5 rounded-lg transition-all">
+          <button onClick={()=>logout()} className="text-xs text-gray-600 hover:text-gray-400 border border-gray-800 hover:border-gray-700 px-2 py-1.5 sm:px-2.5 rounded-lg transition-all whitespace-nowrap">
             Sign out
           </button>
         </div>
       </header>
-      <nav className="border-b border-gray-800 px-4 flex gap-1">
+      <nav className="border-b border-gray-800 flex overflow-x-auto scrollbar-hide">
         {TABS.map(t=>(
           <button key={t.id} onClick={()=>setTab(t.id)}
-            className={`px-4 py-3 text-sm font-medium border-b-2 transition-all ${tab===t.id?"border-blue-500 text-white":"border-transparent text-gray-500 hover:text-gray-300"}`}>
-            {t.label}
+            className={`flex-shrink-0 flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 px-3 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm font-medium border-b-2 transition-all ${tab===t.id?"border-blue-500 text-white":"border-transparent text-gray-500 hover:text-gray-300"}`}>
+            <span>{t.emoji}</span>
+            <span className="text-xs sm:text-sm">{t.label}</span>
           </button>
         ))}
       </nav>
