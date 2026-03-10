@@ -1,0 +1,11 @@
+
+Hope you enjoy your new logo, here are the people that
+made your beautiful logo happen :)
+font name: unb_pro_bold
+font link: http://www.marca.unb.br/fontesunb.php
+font author: Universidade de Brasilia
+font author site: http://www.marca.unb.br/introducao.php
+
+
+{"bg":"#DCE5FC","icon-gradient-0":"#0015D6","icon-gradient-1":"#0989FB","font":"#041F57","slogan":"#18336b"}
+      
