@@ -7,6 +7,18 @@ async function fetchUser() {
   return response.json();
 }
 
+async function postJson(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message || `${response.status}`);
+  return data;
+}
+
 export function useAuth() {
   const queryClient = useQueryClient();
 
@@ -17,8 +29,18 @@ export function useAuth() {
     staleTime: 1000 * 60 * 5,
   });
 
+  const loginMutation = useMutation({
+    mutationFn: ({ email, password }) => postJson("/api/auth/login", { email, password }),
+    onSuccess: (data) => { queryClient.setQueryData(["/api/auth/user"], data); },
+  });
+
+  const registerMutation = useMutation({
+    mutationFn: ({ email, password, firstName }) => postJson("/api/auth/register", { email, password, firstName }),
+    onSuccess: (data) => { queryClient.setQueryData(["/api/auth/user"], data); },
+  });
+
   const logoutMutation = useMutation({
-    mutationFn: async () => { window.location.href = "/api/logout"; },
+    mutationFn: () => postJson("/api/auth/logout", {}),
     onSuccess: () => { queryClient.setQueryData(["/api/auth/user"], null); },
   });
 
@@ -26,6 +48,12 @@ export function useAuth() {
     user,
     isLoading,
     isAuthenticated: !!user,
+    login: loginMutation.mutate,
+    loginLoading: loginMutation.isPending,
+    loginError: loginMutation.error?.message || null,
+    register: registerMutation.mutate,
+    registerLoading: registerMutation.isPending,
+    registerError: registerMutation.error?.message || null,
     logout: logoutMutation.mutate,
   };
 }

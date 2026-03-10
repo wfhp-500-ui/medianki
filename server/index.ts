@@ -26,7 +26,7 @@ app.use((req: any, _res, next) => {
   const sid = req.sessionID;
   if (sid && !seenSessions.has(sid)) {
     seenSessions.add(sid);
-    const userId = req.user?.claims?.sub || null;
+    const userId = (req as any).session?.userId || null;
     db.insert(analyticsEvents).values({ eventType: "pageview", userId, sessionId: sid }).catch(() => {});
   }
   next();

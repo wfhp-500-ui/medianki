@@ -1,15 +1,16 @@
 # MediAnki
 
-A full-stack React/Express web app for Internal Medicine residents. Three-tab toolkit: Flashcards, Clinical Note generator, and Protocols library. All data saved per user account.
+A full-stack React/Express web app for Internal Medicine residents. Five-tab toolkit: Flashcards, Clinical Note, Protocols, Clinical Tools, and Rounding. All data saved per user account.
 
 ## Architecture
 
 - **Frontend**: React 18 + Vite (port 5000)
 - **Backend**: Express.js + TypeScript via tsx (port 3001)
 - **Database**: PostgreSQL (Replit built-in) via Drizzle ORM
-- **Auth**: Replit Auth (OIDC) — supports Google, GitHub, Apple, email
-- **AI**: Anthropic Claude API (claude-sonnet-4-20250514), called directly from browser
+- **Auth**: Email + password (bcrypt, session-based via connect-pg-simple)
+- **AI**: Anthropic Claude API (claude-sonnet-4-20250514), called directly from browser via `VITE_ANTHROPIC_KEY`
 - **Styling**: Tailwind CSS v3
+- **PWA**: manifest.json + service worker (public/sw.js), registered in src/index.jsx
 
 ## Key Features
 
@@ -26,43 +27,45 @@ A full-stack React/Express web app for Internal Medicine residents. Three-tab to
 **Protocols tab:**
 - Static accordion library of disease protocols and order sets
 
+**Clinical Tools tab:**
+- DDx assistant: ranked differential diagnosis from symptom description
+- Drug Interaction Checker: up to 6 drugs, grouped Major/Moderate/Minor severity
+- Renal Dose Calculator: drug + eGFR slider → adjusted dose with monitoring notes
+
+**Rounding tab:**
+- Ward patient dashboard with add/edit/delete for each data section
+- AI-powered text import (parses freehand notes into patient fields)
+- Per-patient sections: HPI, labs, cultures, A/P problems, imaging, consults, ABx, meds, tasks
+- Generates formatted ward note from patient data
+
+## Auth System
+
+- `POST /api/auth/register` — creates account with bcrypt-hashed password
+- `POST /api/auth/login` — validates credentials, sets `req.session.userId`
+- `POST /api/auth/logout` — destroys session
+- `GET /api/auth/user` — returns current user (no password hash)
+- `isAuthenticated` middleware checks `req.session.userId`
+- Admin flag: `UPDATE users SET is_admin = true WHERE email = 'owner@email.com';`
+
 ## Environment Variables
 
-| Secret | Description |
-|--------|-------------|
-| `ANTHROPIC_API_KEY` | Anthropic API key — bridged to `import.meta.env.VITE_ANTHROPIC_KEY` via vite.config.js |
-| `DATABASE_URL` | PostgreSQL connection string (auto-set by Replit) |
-| `SESSION_SECRET` | Express session secret (auto-set by Replit) |
+- `DATABASE_URL` — PostgreSQL connection string (auto-set)
+- `SESSION_SECRET` — session signing secret
+- `VITE_ANTHROPIC_KEY` — Anthropic API key (used in browser)
 
-## File Structure
+## Key Files
 
-```
-src/
-  App.jsx               — Main React component (all tabs + auth guard)
-  LandingPage.jsx       — Login page (shown when unauthenticated)
-  index.jsx             — React entry point with QueryClientProvider
-  hooks/use-auth.js     — useAuth hook (wraps /api/auth/user)
-  index.css             — Tailwind directives
-server/
-  index.ts              — Express entry point (port 3001)
-  db.ts                 — Drizzle + pg pool
-  routes.ts             — API routes: /api/decks, /api/notes
-  replit_integrations/auth/  — Replit Auth OIDC module (do not modify)
-shared/
-  schema.ts             — Drizzle schema: users, sessions, flashcard_decks, flashcard_cards, clinical_notes
-  models/auth.ts        — Auth table schemas (do not modify)
-vite.config.js          — Proxies /api → localhost:3001; defines VITE_ANTHROPIC_KEY
-drizzle.config.ts       — Drizzle kit config
-tsconfig.server.json    — TypeScript config for server (path alias @shared)
-```
-
-## Running
-
-`npm run dev` starts both servers concurrently via the "Start application" workflow:
-- Express API server on port 3001
-- Vite dev server on port 5000 (proxies /api to Express)
-
-## Database
-
-Tables: `users`, `sessions`, `flashcard_decks`, `flashcard_cards`, `clinical_notes`
-Run `npm run db:push` to sync schema changes.
+- `server/index.ts` — Express app entry, analytics middleware
+- `server/routes.ts` — All API routes (flashcards, notes, rounding, admin)
+- `server/replit_integrations/auth/replitAuth.ts` — Auth setup + route registration
+- `shared/models/auth.ts` — Users table schema (passwordHash nullable)
+- `shared/schema.ts` — All other DB tables
+- `src/App.jsx` — Main app shell, tab navigation
+- `src/LandingPage.jsx` — Login/register page
+- `src/hooks/use-auth.js` — Auth state + mutations
+- `src/RoundingView.jsx` — Full ward rounding dashboard
+- `src/ClinicalToolsView.jsx` — DDx, Drug Interactions, Renal Dose tools
+- `src/AdminView.jsx` — Admin analytics (isAdmin users only)
+- `public/manifest.json` — PWA manifest
+- `public/sw.js` — Service worker (network-first caching)
+- `public/logo.png` — App logo

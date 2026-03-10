@@ -3,6 +3,7 @@ import { useAuth } from "./hooks/use-auth";
 import LandingPage from "./LandingPage";
 import RoundingView from "./RoundingView";
 import AdminView from "./AdminView";
+import ClinicalToolsView from "./ClinicalToolsView";
 
 const SYSTEM_PROMPT = `You are an expert medical education AI for Internal Medicine residents preparing for clinical practice and board exams (USMLE Step 3, ABIM). Your job is to read clinical notes and extract the UNDERLYING TEACHABLE CONCEPTS — then turn those concepts into high-yield flashcards. You are NOT summarizing the patient. You are teaching medicine. The clinical note is only a TRIGGER to identify which concept needs a card. The card itself must be about the CONCEPT, not the patient. ABSOLUTE RULES: 1. NEVER put patient-specific lab values, vitals, or numbers in any card. Only canonical thresholds allowed. 2. NEVER name or describe the patient. 3. Cloze format: {{c1::answer}}, {{c2::answer}}, {{c3::answer}} — max 3 per card. 4. Content priority: Pathophysiology > Next Best Step > Diagnostic Criteria > Differential Distinguishers > Pharmacology. 5. Every card: text (cloze sentence), extra (3-5 attending-level sentences), tags (1-3 strings). 6. Generate 6-12 cards. Output ONLY a raw JSON array. No markdown. Valid tags: Cardiology, Nephrology, Neurology, Pulmonology, GI, Endocrinology, InfectiousDisease, Hematology, Rheumatology, Oncology, CriticalCare, ICU, Pharmacology, Pathophysiology, ACS, CHF, CKD, Sepsis, Arrhythmia, Electrolytes, HemOnc, Procedures, EBM`;
 const DEEPER_PROMPT = t => `You are an expert medical education AI for Internal Medicine residents. A resident is studying: "${t}". Generate exactly 3 NEW deeper flashcards on this concept. Focus on sub-mechanisms, nuances, exceptions, mimics, or pharmacology. Rules: Cloze format {{c1::answer}} max 3/card, NO patient numbers, every card has text/extra/tags. Output ONLY a raw JSON array of 3 cards. No markdown.`;
@@ -869,7 +870,7 @@ function FlashcardView() {
 export default function MediAnki() {
   const {user,isLoading,isAuthenticated,logout}=useAuth();
   const [tab,setTab]=useState("cards");
-  const baseTabs=[{id:"cards",label:"🃏 Flashcards"},{id:"note",label:"📝 Clinical Note"},{id:"protocols",label:"📋 Protocols"},{id:"rounding",label:"🏥 Rounding"}];
+  const baseTabs=[{id:"cards",label:"🃏 Flashcards"},{id:"note",label:"📝 Clinical Note"},{id:"protocols",label:"📋 Protocols"},{id:"tools",label:"🔬 Tools"},{id:"rounding",label:"🏥 Rounding"}];
   const TABS=user?.isAdmin?[...baseTabs,{id:"admin",label:"⚙️ Admin"}]:baseTabs;
 
   if(isLoading)return(
@@ -888,7 +889,7 @@ export default function MediAnki() {
   return(
     <div className="min-h-screen bg-gray-950 text-gray-100">
       <header className="border-b border-gray-800 px-5 py-3.5 flex items-center gap-3">
-        <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center font-bold text-xs">Rx</div>
+        <img src="/logo.png" className="h-8 w-8 rounded-xl object-cover" alt="MediAnki"/>
         <div>
           <h1 className="font-semibold text-white leading-tight">MediAnki</h1>
           <p className="text-gray-600 text-xs">Internal Medicine Resident Toolkit</p>
@@ -921,6 +922,7 @@ export default function MediAnki() {
       {tab==="cards"&&<FlashcardView/>}
       {tab==="note"&&<ClinicalNoteView/>}
       {tab==="protocols"&&<ProtocolsView/>}
+      {tab==="tools"&&<ClinicalToolsView/>}
       {tab==="rounding"&&<RoundingView/>}
       {tab==="admin"&&<AdminView/>}
     </div>

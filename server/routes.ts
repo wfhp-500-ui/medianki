@@ -11,7 +11,7 @@ export function registerRoutes(app: Express) {
 
   app.get("/api/decks", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const decks = await db.select().from(flashcardDecks).where(eq(flashcardDecks.userId, userId)).orderBy(desc(flashcardDecks.createdAt));
       const decksWithCards = await Promise.all(
         decks.map(async (deck) => {
@@ -28,7 +28,7 @@ export function registerRoutes(app: Express) {
 
   app.post("/api/decks", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const { name, noteType, cards } = req.body;
       const [deck] = await db.insert(flashcardDecks).values({ userId, name: name || "Untitled Session", noteType: noteType || "rounds" }).returning();
       if (cards && cards.length > 0) {
@@ -46,7 +46,7 @@ export function registerRoutes(app: Express) {
 
   app.put("/api/decks/:deckId/cards/:cardId", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const deckId = parseInt(req.params.deckId);
       const cardId = parseInt(req.params.cardId);
       const [deck] = await db.select().from(flashcardDecks).where(and(eq(flashcardDecks.id, deckId), eq(flashcardDecks.userId, userId)));
@@ -65,7 +65,7 @@ export function registerRoutes(app: Express) {
 
   app.post("/api/decks/:deckId/cards", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const deckId = parseInt(req.params.deckId);
       const [deck] = await db.select().from(flashcardDecks).where(and(eq(flashcardDecks.id, deckId), eq(flashcardDecks.userId, userId)));
       if (!deck) return res.status(404).json({ message: "Deck not found" });
@@ -84,7 +84,7 @@ export function registerRoutes(app: Express) {
 
   app.delete("/api/decks/:deckId", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const deckId = parseInt(req.params.deckId);
       const [deck] = await db.select().from(flashcardDecks).where(and(eq(flashcardDecks.id, deckId), eq(flashcardDecks.userId, userId)));
       if (!deck) return res.status(404).json({ message: "Deck not found" });
@@ -101,7 +101,7 @@ export function registerRoutes(app: Express) {
 
   app.get("/api/notes", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const notes = await db.select().from(clinicalNotes).where(eq(clinicalNotes.userId, userId)).orderBy(desc(clinicalNotes.createdAt)).limit(20);
       res.json(notes);
     } catch (err) {
@@ -112,7 +112,7 @@ export function registerRoutes(app: Express) {
 
   app.post("/api/notes", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const { inputText, generatedNote } = req.body;
       const [note] = await db.insert(clinicalNotes).values({ userId, inputText, generatedNote }).returning();
       const allNotes = await db.select({ id: clinicalNotes.id }).from(clinicalNotes).where(eq(clinicalNotes.userId, userId)).orderBy(desc(clinicalNotes.createdAt));
@@ -129,7 +129,7 @@ export function registerRoutes(app: Express) {
 
   app.delete("/api/notes/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const noteId = parseInt(req.params.id);
       const [note] = await db.select().from(clinicalNotes).where(and(eq(clinicalNotes.id, noteId), eq(clinicalNotes.userId, userId)));
       if (!note) return res.status(404).json({ message: "Note not found" });
@@ -145,7 +145,7 @@ export function registerRoutes(app: Express) {
 
   app.get("/api/patients", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const rows = await db.select().from(roundingPatients).where(eq(roundingPatients.userId, userId)).orderBy(roundingPatients.updatedAt);
       res.json(rows.map((r) => ({ ...r.patientData as object, _dbId: r.id })));
     } catch (err) {
@@ -156,7 +156,7 @@ export function registerRoutes(app: Express) {
 
   app.post("/api/patients", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const { patientData } = req.body;
       const [row] = await db.insert(roundingPatients).values({ userId, patientData }).returning();
       res.json({ ...patientData, _dbId: row.id });
@@ -168,7 +168,7 @@ export function registerRoutes(app: Express) {
 
   app.put("/api/patients/:dbId", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const dbId = parseInt(req.params.dbId);
       const { patientData } = req.body;
       const [existing] = await db.select().from(roundingPatients).where(and(eq(roundingPatients.id, dbId), eq(roundingPatients.userId, userId)));
@@ -183,7 +183,7 @@ export function registerRoutes(app: Express) {
 
   app.delete("/api/patients/:dbId", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const dbId = parseInt(req.params.dbId);
       const [existing] = await db.select().from(roundingPatients).where(and(eq(roundingPatients.id, dbId), eq(roundingPatients.userId, userId)));
       if (!existing) return res.status(404).json({ message: "Patient not found" });
@@ -200,7 +200,7 @@ export function registerRoutes(app: Express) {
   app.post("/api/analytics/event", async (req: any, res) => {
     try {
       const { eventType } = req.body;
-      const userId = req.user?.claims?.sub || null;
+      const userId = (req as any).session?.userId || null;
       const sessionId = req.sessionID || null;
       if (!eventType) return res.status(400).json({ message: "eventType required" });
       await db.insert(analyticsEvents).values({ eventType, userId, sessionId });
@@ -214,7 +214,7 @@ export function registerRoutes(app: Express) {
 
   app.get("/api/admin/analytics", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = (req.session as any).userId;
       const [me] = await db.select().from(users).where(eq(users.id, userId));
       if (!me?.isAdmin) return res.status(403).json({ message: "Access denied" });
 
