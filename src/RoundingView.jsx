@@ -389,6 +389,73 @@ function generateNote(patient,options){
   return note;
 }
 
+const API_KEY = import.meta.env.VITE_ANTHROPIC_KEY;
+
+async function callClaude(userMsg, systemPrompt) {
+  if (!API_KEY) throw new Error("Anthropic API key not configured. Add ANTHROPIC_API_KEY to your Replit Secrets.");
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": API_KEY,
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 2048,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userMsg }],
+    }),
+  });
+  if (!res.ok) throw new Error(`API error ${res.status}`);
+  const data = await res.json();
+  return data.content?.[0]?.text || "";
+}
+
+const IMPORT_SYSTEM_PROMPT = `You are a clinical data extraction assistant. The user will paste raw text from a hospital system — it may be an admission note, patient summary, ward sheet, or any clinical document in any language.
+
+Extract all patient information you can find and return ONLY a valid JSON object (no explanation, no markdown fences, just the raw JSON).
+
+Use this exact schema:
+{
+  "name": null,
+  "age": null,
+  "gender": null,
+  "room": null,
+  "mrn": null,
+  "admitDate": null,
+  "dx": null,
+  "specialty": null,
+  "consultant": null,
+  "code": null,
+  "isolation": null,
+  "pmh": [],
+  "allergies": [],
+  "labs": [],
+  "medications": [],
+  "antibiotics": [],
+  "assessments": [],
+  "imaging": [],
+  "consults": []
+}
+
+Rules:
+- Return null for any field not clearly mentioned in the text
+- For gender: use "M" or "F" only
+- For admitDate: use YYYY-MM-DD format; infer the year from context or use the current year
+- For code: map to exactly one of: "Full Code", "DNR", "DNI", "DNR/DNI", "Comfort Care", or null
+- For isolation: map to exactly one of: "none", "Contact", "Droplet", "Airborne", "Strict", or null
+- For pmh: extract as array of short strings e.g. ["HTN", "DM Type 2", "CKD Stage 3"]
+- For allergies: extract as array e.g. ["Penicillin", "Sulfa"]
+- For labs: each entry is an object with "date" field in "MMM D" format (e.g. "Mar 5") plus numeric values using ONLY these keys: wbc, hgb, hct, plt, mcv, rdw, neut, lymph, cr, bun, na, k, cl, co2, phos, mg, glucose, ca, albumin, uric_acid, alt, ast, alp, ggt, t_bili, d_bili, chol, ldl, hdl, tg, lactate, lipase, trop, bnp, inr, ptt
+- For medications: use route values from: PO, IV, SQ, IM, Inhaled, Topical, SL; startDate in YYYY-MM-DD
+- For antibiotics: only include antibiotic drugs; startDate in YYYY-MM-DD, targetDays as integer
+- For assessments: each has "problem" (short name) and "plan" (management details)
+- For imaging: date in "MMM D" format, type is the modality (e.g. "CXR", "CT Abdomen")
+- For consults: date in "MMM D" format, specialty is the consulting service name, note is their recommendation
+- Do NOT hallucinate — only extract what is explicitly present in the text`;
+
 const BLANK_PATIENT_FORM = {name:"",age:"",gender:"M",room:"",mrn:"",dx:"",admitDate:TODAY,specialty:"Internal Medicine",consultant:"",code:"Full Code",isolation:"none",pmh:"",allergies:""};
 
 export default function RoundingView(){
@@ -412,6 +479,12 @@ export default function RoundingView(){
   const[showAddMed,setShowAddMed]=useState(false);
   const[showQuickTasks,setShowQuickTasks]=useState(false);
   const[openLabCats,setOpenLabCats]=useState(()=>Object.fromEntries(LAB_CATEGORIES.map(c=>[c.key,true])));
+  const[showImportModal,setShowImportModal]=useState(false);
+  const[importText,setImportText]=useState("");
+  const[importLoading,setImportLoading]=useState(false);
+  const[importError,setImportError]=useState("");
+  const[extractedExtras,setExtractedExtras]=useState(null);
+  const[extractedFieldCount,setExtractedFieldCount]=useState(0);
 
   const[generatedNote,setGeneratedNote]=useState("");
   const[copied,setCopied]=useState(false);
@@ -499,6 +572,58 @@ export default function RoundingView(){
     setNewConsult({specialty:"",note:"",date:TODAY});setShowAddConsult(false);
   };
 
+  const handleImport=async()=>{
+    if(!importText.trim())return;
+    setImportLoading(true);setImportError("");
+    try{
+      const raw=await callClaude(importText,IMPORT_SYSTEM_PROMPT);
+      let json=raw.trim();
+      const fence=json.match(/```(?:json)?\s*([\s\S]*?)```/);
+      if(fence)json=fence[1].trim();
+      const parsed=JSON.parse(json);
+      const formValues={
+        name:parsed.name||"",
+        age:parsed.age!=null?String(parsed.age):"",
+        gender:parsed.gender==="F"?"F":"M",
+        room:parsed.room||"",
+        mrn:parsed.mrn||"",
+        admitDate:parsed.admitDate||TODAY,
+        dx:parsed.dx||"",
+        specialty:parsed.specialty||"Internal Medicine",
+        consultant:parsed.consultant||"",
+        code:CODE_OPTIONS.includes(parsed.code)?parsed.code:"Full Code",
+        isolation:ISOLATION_OPTIONS.includes(parsed.isolation)?parsed.isolation:"none",
+        pmh:Array.isArray(parsed.pmh)?parsed.pmh.join(", "):"",
+        allergies:Array.isArray(parsed.allergies)?parsed.allergies.join(", "):"",
+      };
+      const extras={
+        labs:Array.isArray(parsed.labs)?parsed.labs:[],
+        assessments:(Array.isArray(parsed.assessments)?parsed.assessments:[]).map(a=>({...a,id:Date.now()+Math.random(),status:"active",linkedLabs:[]})),
+        imaging:Array.isArray(parsed.imaging)?parsed.imaging:[],
+        consults:Array.isArray(parsed.consults)?parsed.consults:[],
+        medications:(Array.isArray(parsed.medications)?parsed.medications:[]).map(m=>({...m,id:Date.now()+Math.random()})),
+        antibiotics:(Array.isArray(parsed.antibiotics)?parsed.antibiotics:[]).map(a=>({...a,id:Date.now()+Math.random(),targetDays:parseInt(a.targetDays)||7})),
+      };
+      const count=[
+        formValues.name,formValues.age,formValues.room,formValues.mrn,formValues.dx,
+        formValues.consultant,formValues.pmh,formValues.allergies,
+      ].filter(Boolean).length
+        + (parsed.code?1:0)+(parsed.isolation&&parsed.isolation!=="none"?1:0)
+        + extras.labs.length+extras.assessments.length+extras.imaging.length
+        + extras.consults.length+extras.medications.length+extras.antibiotics.length;
+      setNewPatient(formValues);
+      setExtractedExtras(extras);
+      setExtractedFieldCount(count);
+      setShowImportModal(false);
+      setImportText("");
+      setShowAddPatient(true);
+    }catch(err){
+      setImportError(err.message||"Could not parse patient data. Check the text and try again.");
+    }finally{
+      setImportLoading(false);
+    }
+  };
+
   const handleAddPatient=async()=>{
     const np={
       id:Date.now(),name:newPatient.name,age:parseInt(newPatient.age)||0,gender:newPatient.gender,
@@ -506,13 +631,20 @@ export default function RoundingView(){
       specialty:newPatient.specialty,consultant:newPatient.consultant,code:newPatient.code,isolation:newPatient.isolation,
       pmh:newPatient.pmh.split(",").map(s=>s.trim()).filter(Boolean),
       allergies:newPatient.allergies.split(",").map(s=>s.trim()).filter(Boolean),
-      labs:[],cultures:[],assessments:[],imaging:[],consults:[],antibiotics:[],medications:[],tasks:[],discharged:false,
+      labs:extractedExtras?.labs||[],
+      cultures:[],
+      assessments:extractedExtras?.assessments||[],
+      imaging:extractedExtras?.imaging||[],
+      consults:extractedExtras?.consults||[],
+      antibiotics:extractedExtras?.antibiotics||[],
+      medications:extractedExtras?.medications||[],
+      tasks:[],discharged:false,
     };
     if(isAuthenticated){
       try{const r=await fetch("/api/patients",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientData:np})});const saved=await r.json();setPatients(prev=>[...prev,saved]);}
       catch{setPatients(prev=>[...prev,np]);}
     }else{setPatients(prev=>[...prev,np]);}
-    setNewPatient(BLANK_PATIENT_FORM);setShowAddPatient(false);
+    setNewPatient(BLANK_PATIENT_FORM);setExtractedExtras(null);setExtractedFieldCount(0);setShowAddPatient(false);
   };
 
   const handleEditPatient=()=>{
@@ -674,12 +806,78 @@ export default function RoundingView(){
           )}
         </div>
 
-        <button style={S.fab} onClick={()=>setShowAddPatient(true)} title="Add Patient">
-          <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
+        <div style={{position:"fixed",bottom:24,right:24,display:"flex",flexDirection:"column",alignItems:"flex-end",gap:12,zIndex:200}}>
+          <button
+            style={{background:C.card,color:C.accent,border:`2px solid ${C.accent}`,borderRadius:24,padding:"10px 18px",fontFamily:"inherit",fontSize:13,fontWeight:700,cursor:"pointer",display:"flex",alignItems:"center",gap:7,boxShadow:"0 2px 12px rgba(26,107,90,0.15)"}}
+            onClick={()=>{setImportError("");setShowImportModal(true);}}
+            title="Import from text"
+          >
+            <svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20A10 10 0 0012 2z"/><path d="M12 8v8M8 12l4 4 4-4"/></svg>
+            Import from Text
+          </button>
+          <button style={S.fab} onClick={()=>{setExtractedExtras(null);setExtractedFieldCount(0);setNewPatient(BLANK_PATIENT_FORM);setShowAddPatient(true);}} title="Add Patient">
+            <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
 
-        <Modal show={showAddPatient} onClose={()=>setShowAddPatient(false)} title="New Patient">
+        <Modal show={showImportModal} onClose={()=>setShowImportModal(false)} title="Import Patient from Text">
+          <p style={{fontSize:13,color:C.textMuted,margin:"0 0 12px",lineHeight:1.6}}>
+            Paste any patient text — admission note, ward summary, hospital printout. AI will extract and fill in all fields it can find.
+          </p>
+          <textarea
+            style={{...S.textarea,minHeight:220,fontFamily:"inherit",fontSize:13}}
+            placeholder={"Patient Name: Ahmed Al-Rashid\nAge: 62, Male, Room 4-201A\nAdmit Date: March 5, 2026\nDiagnosis: Community-Acquired Pneumonia\nPMH: HTN, DM Type 2, CKD Stage 3\nAllergies: Penicillin\n\nLabs (Mar 5): WBC 18.2, Hgb 11.1, Cr 1.8, Na 138..."}
+            value={importText}
+            onChange={e=>setImportText(e.target.value)}
+          />
+          {importError&&(
+            <div style={{background:C.dangerLight,border:`1px solid ${C.danger}`,borderRadius:8,padding:"10px 14px",fontSize:12,color:C.danger,marginTop:10,fontWeight:600}}>
+              ⚠ {importError}
+            </div>
+          )}
+          <button
+            style={{...S.btn("primary"),width:"100%",justifyContent:"center",marginTop:14,opacity:importLoading||!importText.trim()?0.6:1}}
+            onClick={handleImport}
+            disabled={importLoading||!importText.trim()}
+          >
+            {importLoading?(
+              <>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{animation:"spin 1s linear infinite"}}>
+                  <path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" strokeOpacity="0.25"/><path d="M21 12a9 9 0 00-9-9"/>
+                </svg>
+                Extracting...
+              </>
+            ):(
+              <>
+                <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20A10 10 0 0012 2z"/><path d="M9 12l2 2 4-4"/></svg>
+                Extract with AI
+              </>
+            )}
+          </button>
+          <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
+        </Modal>
+
+        <Modal show={showAddPatient} onClose={()=>{setShowAddPatient(false);setExtractedExtras(null);setExtractedFieldCount(0);setNewPatient(BLANK_PATIENT_FORM);}} title="New Patient">
+          {extractedExtras&&extractedFieldCount>0&&(
+            <div style={{background:C.successLight,border:`1px solid ${C.success}`,borderRadius:10,padding:"10px 14px",fontSize:12,fontWeight:700,color:C.success,marginBottom:14,display:"flex",alignItems:"center",gap:8}}>
+              <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
+              AI extracted {extractedFieldCount} items from your text — review and correct below, then save.
+            </div>
+          )}
           <PatientForm values={newPatient} onChange={setNewPatient}/>
+          {extractedExtras&&(extractedExtras.labs.length>0||extractedExtras.assessments.length>0||extractedExtras.medications.length>0||extractedExtras.antibiotics.length>0||extractedExtras.imaging.length>0||extractedExtras.consults.length>0)&&(
+            <div style={{background:C.accentLight,border:`1px solid ${C.accent}`,borderRadius:10,padding:"12px 14px",marginTop:12,fontSize:12}}>
+              <div style={{fontWeight:700,color:C.accent,marginBottom:6}}>Also importing:</div>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                {extractedExtras.labs.length>0&&<span style={S.badge(C.successLight,C.success)}>{extractedExtras.labs.length} lab entries</span>}
+                {extractedExtras.assessments.length>0&&<span style={S.badge(C.warningLight,C.warning)}>{extractedExtras.assessments.length} problems</span>}
+                {extractedExtras.medications.length>0&&<span style={S.badge(C.purpleLight,C.purple)}>{extractedExtras.medications.length} medications</span>}
+                {extractedExtras.antibiotics.length>0&&<span style={S.badge(C.dangerLight,C.danger)}>{extractedExtras.antibiotics.length} antibiotics</span>}
+                {extractedExtras.imaging.length>0&&<span style={S.badge(C.blueLight,C.blue)}>{extractedExtras.imaging.length} imaging</span>}
+                {extractedExtras.consults.length>0&&<span style={S.badge(C.accentLight,C.accent)}>{extractedExtras.consults.length} consults</span>}
+              </div>
+            </div>
+          )}
           <button style={{...S.btn("primary"),width:"100%",justifyContent:"center",marginTop:12}} onClick={handleAddPatient} disabled={!newPatient.name}>{Icons.plus} Add Patient</button>
         </Modal>
       </div>
