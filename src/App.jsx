@@ -4,6 +4,7 @@ import LandingPage from "./LandingPage";
 import RoundingView from "./RoundingView";
 import AdminView from "./AdminView";
 import ClinicalToolsView from "./ClinicalToolsView";
+import MedChatView from "./MedChatView";
 import ErrorBoundary from "./ErrorBoundary";
 
 const SYSTEM_PROMPT = `You are an expert medical education AI for Internal Medicine residents preparing for clinical practice and board exams (USMLE Step 3, ABIM). Your job is to read clinical notes and extract the UNDERLYING TEACHABLE CONCEPTS — then turn those concepts into high-yield flashcards. You are NOT summarizing the patient. You are teaching medicine. The clinical note is only a TRIGGER to identify which concept needs a card. The card itself must be about the CONCEPT, not the patient. ABSOLUTE RULES: 1. NEVER put patient-specific lab values, vitals, or numbers in any card. Only canonical thresholds allowed. 2. NEVER name or describe the patient. 3. Cloze format: {{c1::answer}}, {{c2::answer}}, {{c3::answer}} — max 3 per card. 4. Content priority: Pathophysiology > Next Best Step > Diagnostic Criteria > Differential Distinguishers > Pharmacology. 5. Every card: text (cloze sentence), extra (3-5 attending-level sentences), tags (1-3 strings). 6. Generate 6-12 cards. Output ONLY a raw JSON array. No markdown. Valid tags: Cardiology, Nephrology, Neurology, Pulmonology, GI, Endocrinology, InfectiousDisease, Hematology, Rheumatology, Oncology, CriticalCare, ICU, Pharmacology, Pathophysiology, ACS, CHF, CKD, Sepsis, Arrhythmia, Electrolytes, HemOnc, Procedures, EBM`;
@@ -24,106 +25,6 @@ const NOTE_TYPES = [{id:"rounds",label:"Round Notes",icon:"📋"},{id:"icu",labe
 const STORAGE_KEY = "medianki_session";
 const API_KEY = import.meta.env.VITE_ANTHROPIC_KEY;
 
-const CLINICAL_NOTE_PROMPT = `You are an expert Internal Medicine physician writing a formal ward clinical note. A resident has given you raw unstructured clinical info. Follow every instruction below precisely.
-
-════ PRESENTATION SECTION RULES ════
-
-STEP 1 — Chief complaint line:
-- If any CURRENT symptoms or complaints are mentioned, write a single opening sentence: "Patient is a [age/sex] presenting with [complaint(s)] for [duration if given]."
-- If NO current symptoms are mentioned (only background history, comorbidities, meds), SKIP this line entirely. Do not write anything before the "No..." lines.
-
-STEP 2 — Review of systems (always output all 5 lines):
-There are 5 fixed groups. For each group, write ONE "No ..." line listing the symptoms from that group that were NOT mentioned as positive. If a symptom IS positive, remove it from the "No..." line. If ALL symptoms in a group are positive, omit that group's "No..." line entirely.
-
-Groups:
-- Constitutional: Fever, night sweating, loss of weight, loss of appetite
-- Resp/Cardiac: SOB, cough, chest pain, palpitation
-- GI: Abdominal pain, N/V, change in bowel habits
-- GU: Dysuria, change of urine color
-- Neuro: LOC, convulsion, weakness, dysphagia
-
-Example: if fever and cough are positive →
-  No night sweating , loss of weight , loss of appetite
-  No SOB , chest pain , palpitation
-
-STEP 3 — Past history (always 2 lines):
-- Surgeries/transfusions: if mentioned write them; otherwise write "No history of surgeries or blood transfusion"
-- Allergies: if mentioned write them; otherwise write "Not known to have allergies"
-
-════ EXAM DEFAULTS ════
-Use these defaults unless the resident explicitly states an abnormal finding:
-GCS 15/15 | Chest: EBAE , no added sounds | CVS: S1,S2 , no murmur | Abdomen: soft and lax , no tenderness , no distention | CNS: normal power in all limbs 5/5 , normal tone , normal coordination , intact visual field | L.L: no L.L edema , no signs of DVT
-
-════ IMPRESSION RULES ════
-Write the top 3 most likely diagnoses, numbered, each on its own line:
-1. [Diagnosis] — [one sentence of reasoning based on the provided info]
-2. [Diagnosis] — [one sentence of reasoning]
-3. [Diagnosis] — [one sentence of reasoning]
-
-════ EXACT OUTPUT FORMAT ════
-
-PRESENTATION :
-
-[chief complaint sentence — or nothing if no current symptoms]
-No fever , night sweating , loss of weight , loss of appetite
-No SOB , cough , chest pain , palpitation
-No abdominal pain , N/V , change in bowel habits
-No dysuria or change of urine color
-No LOC , convulsion , weakness , dysphagia
-
-No history of surgeries or blood transfusion
-Not known to have allergies
-
-> Upon assessment:
-Patient seen conscious , alert , oriented , GCS 15/15
-Vital signs:
-BP: [value or blank]   P: [value or blank]   O2SAT: [value or blank] on [device or RA]
-Chest: EBAE , no added sounds
-CVS: S1,S2 , no murmur
-Abdomen: soft and lax , no tenderness , no distention
-CNS: normal power in all limbs 5/5 , normal tone , normal coordination , intact visual field
-L.L: no L.L edema , no signs of DVT
-VBG: PH: [value or blank]   PCO2: [value or blank]   HCO3: [value or blank]   Lactate: [value or blank]
-
-> Investigation:
-WBC: [value or blank]   Hb: [value or blank]   PLT: [value or blank]
-Na: [value or blank]   K: [value or blank]   BUN: [value or blank]   Cr: [value or blank]
-Albumin: [value or blank]
-Bilirubin T: [value or blank] , D: [value or blank]
-AST: [value or blank]
-ALT: [value or blank]
-Amylase: [value or blank]
-Troponin: [value or blank] , CK-MB: [value or blank] , CK-CPK: [value or blank]
-PTT: [value or blank] , PT: [value or blank] , INR: [value or blank]
-
-ECG: [findings or blank]
-
-Chest X-ray: [findings or blank]
-
-CT Head: [findings or blank]
-
-> Impression:
-1. [Diagnosis] — [reasoning]
-2. [Diagnosis] — [reasoning]
-3. [Diagnosis] — [reasoning]
-
-> Plan:
-see nursing task
-
-════ ABSOLUTE RULES ════
-- Leave values BLANK (label and colon only) when not provided — never write __ or N/A
-- Do NOT invent clinical data
-- Do NOT add any text, headings, or explanation outside this format
-- Output ONLY the note text`;
-
-
-const SX_GROUPS = [
-  {id:"const", items:["Fever","Night sweating","Loss of weight","Loss of appetite"]},
-  {id:"resp",  items:["SOB","Cough","Chest pain","Palpitation"]},
-  {id:"gi",    items:["Abdominal pain","Nausea/Vomiting","Change in bowel habits"]},
-  {id:"gu",    items:["Dysuria","Change of urine color"]},
-  {id:"neuro", items:["LOC","Convulsion","Weakness","Dysphagia"]},
-];
 
 const PROTOCOLS = [
   {cat:"Critical Care",color:"red",items:[
@@ -440,139 +341,6 @@ function CopyButton({text,label,sm}) {
   );
 }
 
-// ─── CLINICAL NOTE VIEW ───────────────────────────────────────────────────────
-function ClinicalNoteView() {
-  const [mode,setMode]=useState("input");
-  const [inputText,setInputText]=useState("");
-  const [note,setNote]=useState("");
-  const [error,setError]=useState("");
-  const [loadMsg,setLoadMsg]=useState(0);
-  const [savedNotes,setSavedNotes]=useState([]);
-  const [notesLoading,setNotesLoading]=useState(true);
-  const [showHistory,setShowHistory]=useState(false);
-
-  const LOAD_MSGS=["Structuring your note…","Writing clinical prose…","Formatting sections…","Reviewing for completeness…","Finalizing output…"];
-
-  useEffect(()=>{
-    fetch("/api/notes",{credentials:"include"})
-      .then(r=>r.ok?r.json():[])
-      .then(d=>setSavedNotes(d))
-      .catch(()=>{})
-      .finally(()=>setNotesLoading(false));
-  },[]);
-
-  useEffect(()=>{
-    if(mode!=="loading")return;
-    const id=setInterval(()=>setLoadMsg(n=>(n+1)%LOAD_MSGS.length),2000);
-    return()=>clearInterval(id);
-  },[mode]);
-
-  const generate=async()=>{
-    if(inputText.trim().length<10){setError("Please enter at least a few words about the patient.");return;}
-    setError("");setMode("loading");setLoadMsg(0);
-    try{
-      const raw=await callClaude(inputText,CLINICAL_NOTE_PROMPT);
-      const generated=raw.trim();
-      setNote(generated);setMode("result");
-      fetch("/api/notes",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({inputText,generatedNote:generated})})
-        .then(r=>r.ok?r.json():null)
-        .then(saved=>{if(saved)setSavedNotes(p=>[saved,...p].slice(0,20));})
-        .catch(()=>{});
-    }catch(e){setError(`Failed: ${e.message}`);setMode("input");}
-  };
-
-  const deleteNote=async(id,e)=>{
-    e.stopPropagation();
-    await fetch(`/api/notes/${id}`,{method:"DELETE",credentials:"include"});
-    setSavedNotes(p=>p.filter(n=>n.id!==id));
-  };
-
-  const openNote=(n)=>{setNote(n.generatedNote);setInputText(n.inputText);setMode("result");setShowHistory(false);};
-
-  if(mode==="input")return(
-    <div className="max-w-2xl mx-auto px-5 py-8">
-      <h2 className="text-2xl font-bold text-white mb-1">Generate Clinical Note</h2>
-      <p className="text-gray-500 text-sm mb-2">Type or paste anything — bullet points, labs, a quick summary, raw vitals. The AI will write a full structured note.</p>
-      <div className="mb-4 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">
-        <p className="text-xs text-gray-500 leading-relaxed">
-          <span className="text-gray-400 font-semibold">Examples of what you can paste:</span><br/>
-          • "58M, chest pain 2h, diaphoretic. BP 90/60, HR 110. Trop 0.8. ECG: ST elevation V1-V4. No allergies."<br/>
-          • "Female 34y SOB + fever 3 days. WBC 18, CXR right lower lobe consolidation. SpO2 91% on RA."<br/>
-          • Bullet points, rough notes, anything — the AI will structure it.
-        </p>
-      </div>
-      <textarea value={inputText} onChange={e=>setInputText(e.target.value)}
-        placeholder="Paste or type your raw clinical info here…"
-        className="w-full h-64 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3.5 text-gray-200 placeholder-gray-700 focus:outline-none focus:border-blue-500 resize-none font-mono text-sm leading-relaxed"/>
-      {error&&<p className="mt-2 text-sm text-red-400">⚠️ {error}</p>}
-      <button onClick={generate} disabled={inputText.trim().length<10}
-        className={`w-full mt-4 py-4 rounded-xl font-semibold text-base transition-all ${inputText.trim().length>=10?"bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-950":"bg-gray-800 text-gray-600 cursor-not-allowed"}`}>
-        ✨ Generate Clinical Note
-      </button>
-      {!notesLoading&&savedNotes.length>0&&(
-        <div className="mt-6">
-          <button onClick={()=>setShowHistory(h=>!h)} className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase tracking-widest mb-3 hover:text-gray-400 transition-all">
-            <span>{showHistory?"▼":"▶"}</span> Recent Notes ({savedNotes.length})
-          </button>
-          {showHistory&&(
-            <div className="space-y-2">
-              {savedNotes.map(n=>(
-                <button key={n.id} onClick={()=>openNote(n)} className="w-full flex items-start justify-between px-4 py-3 rounded-xl bg-gray-900 border border-gray-800 hover:border-gray-700 transition-all text-left group">
-                  <div className="flex-1 min-w-0 pr-3">
-                    <p className="text-xs text-gray-400 mb-1">{new Date(n.createdAt).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}</p>
-                    <p className="text-xs text-gray-600 truncate">{n.inputText}</p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs text-emerald-600 group-hover:text-emerald-400">View →</span>
-                    <button onClick={(e)=>deleteNote(n.id,e)} className="text-gray-700 hover:text-red-400 text-xs px-1 transition-all">✕</button>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-
-  if(mode==="loading")return(
-    <div className="flex flex-col items-center justify-center py-32 gap-5">
-      <div className="relative w-20 h-20">
-        <div className="absolute inset-0 rounded-full border-4 border-gray-800"/>
-        <div className="absolute inset-0 rounded-full border-4 border-emerald-500 border-t-transparent animate-spin"/>
-        <div className="absolute inset-0 flex items-center justify-center text-3xl">📝</div>
-      </div>
-      <div className="text-center">
-        <h2 className="text-xl font-semibold text-white mb-1">Writing Clinical Note…</h2>
-        <p className="text-sm text-emerald-400">{LOAD_MSGS[loadMsg]}</p>
-      </div>
-    </div>
-  );
-
-  return(
-    <div className="max-w-2xl mx-auto px-5 py-6">
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h2 className="text-lg font-bold text-white">Clinical Note</h2>
-          <p className="text-xs text-gray-500">AI-generated from your input</p>
-        </div>
-        <div className="flex gap-2">
-          <CopyButton text={note} label="Full Note"/>
-          <button onClick={()=>{setMode("input");setNote("");setInputText("");}}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-white transition-all">
-            ← New Note
-          </button>
-        </div>
-      </div>
-      <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
-        <pre className="px-5 py-5 text-sm text-gray-200 font-mono whitespace-pre-wrap leading-relaxed overflow-y-auto" style={{maxHeight:"75vh"}}>
-          {note}
-        </pre>
-      </div>
-    </div>
-  );
-}
-
 // ─── PROTOCOLS VIEW ───────────────────────────────────────────────────────────
 function ProtocolsView() {
   const [tab,setTab]=useState("diseases");
@@ -873,7 +641,7 @@ export default function MediAnki() {
   const [tab,setTab]=useState("cards");
   const baseTabs=[
     {id:"cards",emoji:"🃏",label:"Flashcards"},
-    {id:"note",emoji:"📝",label:"Clinical Note"},
+    {id:"note",emoji:"💬",label:"Med Chat"},
     {id:"protocols",emoji:"📋",label:"Protocols"},
     {id:"tools",emoji:"🔬",label:"Tools"},
     {id:"rounding",emoji:"🏥",label:"Rounding"},
@@ -929,7 +697,7 @@ export default function MediAnki() {
       </nav>
       <ErrorBoundary>
         {tab==="cards"&&<FlashcardView/>}
-        {tab==="note"&&<ClinicalNoteView/>}
+        {tab==="note"&&<MedChatView/>}
         {tab==="protocols"&&<ProtocolsView/>}
         {tab==="tools"&&<ClinicalToolsView/>}
         {tab==="rounding"&&<RoundingView/>}
