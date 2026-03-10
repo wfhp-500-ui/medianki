@@ -1,0 +1,21 @@
+Here is a comprehensive English summary of the feedback and suggestions mentioned in the audio clips for improving the system, categorized by section:
+
+**Basic Information and Patient Management:**
+*   **Editing Data:** Users need the ability to edit patient information in the summary, such as changing the room number, patient name, or file number, as well as an option to add a summary directly. 
+*   **Admission Date:** There needs to be flexibility to modify the admission date so that users can add patients who have been admitted for a long time.
+*   **Specialty and Consultant:** The system should include options to add the patient's specialty and the assigned consultant. This would help automatically generate progress notes (e.g., "Hematology morning round with Dr. X").
+*   **Patient Status:** The interface should include options to indicate the patient's resuscitation status (Full Code or DNR) and whether they are in isolation (and the type of isolation).
+*   **Discharge (DC):** To prevent the permanent loss of patient data when a patient is discharged by mistake, there should be a "Discharged Patients" section where their profiles can be recovered.
+
+**Laboratory Tests (Labs):**
+*   **Lab Dates:** When adding labs, users should be able to manually select and edit the date to input older labs, rather than the system permanently defaulting to today's date. The system should then automatically sort these labs chronologically.
+*   **Organizing Labs into Categories:** The lab options should be expanded and organized into main categories (like CBC, Renal Profile, Chemistry, Liver Function Test, Lipid Profile). Users could click a plus sign next to the category to expand it and select specific sub-tests, making navigation much easier.
+*   **Automated Calculations:** The system should use the "linked labs" feature to perform automatic calculations; for example, automatically calculating the GFR when Creatinine is inputted, as well as calculating Corrected Calcium and Corrected Sodium.
+
+**Medications and Antibiotics:**
+*   **Medications Section:** A new, comprehensive medications section needs to be added containing the medication's name, start date, dose, and frequency. This would prevent users from having to constantly refer back to external medication sheets.
+*   **Antibiotics:** While the current antibiotics feature is highly praised, displaying the patient's GFR right next to the antibiotics would make it much easier to monitor and adjust dosages.
+
+**Imaging and Consultations:**
+*   **Date Control:** Users should have the manual option to set and edit the dates for imaging records.
+*   **Overview Visibility:** Both Imaging and Consultations should be visible on the main "Overview" page so that all pertinent patient information is in one unified interface. However, the user agrees that "Tasks" should remain separate and do not need to appear in the Overview.
