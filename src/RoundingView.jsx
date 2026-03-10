@@ -90,6 +90,7 @@ const SAMPLE_PATIENTS = [
     id:1, name:"Ahmed Al-Rashid", age:62, gender:"M", room:"4-201A", mrn:"MRN-10042",
     admitDate:"2026-03-05", dx:"Community-Acquired Pneumonia", specialty:"Internal Medicine", consultant:"Dr. Khalid",
     pmh:["HTN","DM Type 2","CKD Stage 3"], allergies:["Penicillin"], code:"Full Code", isolation:"none",
+    hpi:"62-year-old male with HTN, DM2, and CKD stage 3 presenting with 3 days of productive cough, fever to 38.9°C, and pleuritic right-sided chest pain. Started on empiric ceftriaxone. Creatinine trending down. Clinically improving.",
     labs:[
       {date:"Mar 5",wbc:18.2,hgb:11.1,plt:220,na:138,k:4.1,cr:1.8,bun:32,glucose:210,lactate:2.8},
       {date:"Mar 6",wbc:15.4,hgb:10.8,plt:215,na:139,k:3.9,cr:1.7,bun:29,glucose:185,lactate:2.1},
@@ -104,10 +105,10 @@ const SAMPLE_PATIENTS = [
       {id:3,problem:"DM Type 2",plan:"Insulin sliding scale + basal 16u qHS. Glucose improving.",status:"active",linkedLabs:["glucose"]},
     ],
     imaging:[
-      {date:"Mar 5",type:"CXR",conclusion:"Right lower lobe consolidation consistent with pneumonia. No effusion."},
-      {date:"Mar 7",type:"CXR",conclusion:"Interval improvement of RLL consolidation."},
+      {id:101,date:"Mar 5",type:"CXR",conclusion:"Right lower lobe consolidation consistent with pneumonia. No effusion."},
+      {id:102,date:"Mar 7",type:"CXR",conclusion:"Interval improvement of RLL consolidation."},
     ],
-    consults:[{date:"Mar 6",specialty:"Nephrology",note:"AKI likely pre-renal on CKD. Agrees with IVF. No HD needed. Will follow."}],
+    consults:[{id:201,date:"Mar 6",specialty:"Nephrology",note:"AKI likely pre-renal on CKD. Agrees with IVF. No HD needed. Will follow."}],
     antibiotics:[{id:1,name:"Ceftriaxone 1g IV q24h",startDate:"2026-03-05",targetDays:7}],
     medications:[
       {id:1,name:"Metformin",dose:"500mg",freq:"BID",route:"PO",startDate:"2026-03-01"},
@@ -135,8 +136,9 @@ const SAMPLE_PATIENTS = [
       {id:1,problem:"Acute Pancreatitis",plan:"LR at 150 mL/hr. NPO → advance diet as tolerated. Pain control with IV Dilaudid PRN.",status:"active",linkedLabs:["lipase","wbc"]},
       {id:2,problem:"Cholelithiasis",plan:"Surgery consulted for cholecystectomy once pancreatitis resolves.",status:"pending",linkedLabs:[]},
     ],
-    imaging:[{date:"Mar 7",type:"CT Abdomen",conclusion:"Peripancreatic fat stranding consistent with acute pancreatitis. No necrosis. Cholelithiasis without cholecystitis."}],
-    consults:[{date:"Mar 7",specialty:"General Surgery",note:"Will plan cholecystectomy once lipase normalizes and tolerating diet."}],
+    hpi:"45-year-old female with known cholelithiasis presenting with acute-onset epigastric pain radiating to the back, nausea, and vomiting. Lipase markedly elevated at 1850. CT confirmed pancreatitis without necrosis. Started on aggressive IV fluids and bowel rest.",
+    imaging:[{id:103,date:"Mar 7",type:"CT Abdomen",conclusion:"Peripancreatic fat stranding consistent with acute pancreatitis. No necrosis. Cholelithiasis without cholecystitis."}],
+    consults:[{id:202,date:"Mar 7",specialty:"General Surgery",note:"Will plan cholecystectomy once lipase normalizes and tolerating diet."}],
     antibiotics:[],
     medications:[],
     tasks:[
@@ -313,6 +315,7 @@ function generateNote(patient,options){
   note+=`PMH: ${patient.pmh.join(", ")}\n`;
   note+=`Allergies: ${patient.allergies.join(", ")}\n`;
   note+=`Code Status: ${patient.code}\n\n`;
+  if(patient.hpi){note+=`── HPI ──\n  ${patient.hpi}\n\n`;}
   const allLinkedLabs=patient.assessments.flatMap(a=>a.linkedLabs||[]);
   if(showLatestLabs&&latest){
     const unlinkedKeys=Object.keys(latest).filter(k=>k!=="date"&&!allLinkedLabs.includes(k));
@@ -430,6 +433,7 @@ Use this exact schema:
   "consultant": null,
   "code": null,
   "isolation": null,
+  "hpi": null,
   "pmh": [],
   "allergies": [],
   "labs": [],
@@ -442,6 +446,7 @@ Use this exact schema:
 
 Rules:
 - Return null for any field not clearly mentioned in the text
+- For hpi: extract the narrative history of present illness as a single paragraph string, or null if not found
 - For gender: use "M" or "F" only
 - For admitDate: use YYYY-MM-DD format; infer the year from context or use the current year
 - For code: map to exactly one of: "Full Code", "DNR", "DNI", "DNR/DNI", "Comfort Care", or null
@@ -456,7 +461,7 @@ Rules:
 - For consults: date in "MMM D" format, specialty is the consulting service name, note is their recommendation
 - Do NOT hallucinate — only extract what is explicitly present in the text`;
 
-const BLANK_PATIENT_FORM = {name:"",age:"",gender:"M",room:"",mrn:"",dx:"",admitDate:TODAY,specialty:"Internal Medicine",consultant:"",code:"Full Code",isolation:"none",pmh:"",allergies:""};
+const BLANK_PATIENT_FORM = {name:"",age:"",gender:"M",room:"",mrn:"",dx:"",admitDate:TODAY,specialty:"Internal Medicine",consultant:"",code:"Full Code",isolation:"none",pmh:"",allergies:"",hpi:""};
 
 export default function RoundingView(){
   const[patients,setPatients]=useState([]);
@@ -501,6 +506,12 @@ export default function RoundingView(){
   const[newTaskText,setNewTaskText]=useState("");
   const[newAbx,setNewAbx]=useState({name:"",startDate:TODAY,targetDays:""});
   const[newMed,setNewMed]=useState({name:"",dose:"",freq:"Daily",route:"PO",startDate:TODAY});
+
+  const[editingAssessment,setEditingAssessment]=useState(null);
+  const[editingImaging,setEditingImaging]=useState(null);
+  const[editingConsult,setEditingConsult]=useState(null);
+  const[editingAbx,setEditingAbx]=useState(null);
+  const[editingMed,setEditingMed]=useState(null);
 
   useEffect(()=>{
     fetch("/api/patients",{credentials:"include"})
@@ -562,14 +573,52 @@ export default function RoundingView(){
 
   const handleAddImaging=()=>{
     const dateLabel=formatDateLabel(newImaging.date);
-    updatePatient(selectedId,p=>({...p,imaging:[...p.imaging,{type:newImaging.type,conclusion:newImaging.conclusion,date:dateLabel}]}));
+    updatePatient(selectedId,p=>({...p,imaging:[...p.imaging,{id:Date.now(),type:newImaging.type,conclusion:newImaging.conclusion,date:dateLabel}]}));
     setNewImaging({type:"",conclusion:"",date:TODAY});setShowAddImaging(false);
   };
 
   const handleAddConsult=()=>{
     const dateLabel=formatDateLabel(newConsult.date);
-    updatePatient(selectedId,p=>({...p,consults:[...p.consults,{specialty:newConsult.specialty,note:newConsult.note,date:dateLabel}]}));
+    updatePatient(selectedId,p=>({...p,consults:[...p.consults,{id:Date.now(),specialty:newConsult.specialty,note:newConsult.note,date:dateLabel}]}));
     setNewConsult({specialty:"",note:"",date:TODAY});setShowAddConsult(false);
+  };
+
+  const handleEditAssessment=()=>{
+    if(!editingAssessment)return;
+    updatePatient(selectedId,p=>({...p,assessments:p.assessments.map(a=>a.id===editingAssessment.id?{...a,problem:editingAssessment.problem,plan:editingAssessment.plan}:a)}));
+    setEditingAssessment(null);
+  };
+
+  const handleEditImaging=()=>{
+    if(!editingImaging)return;
+    updatePatient(selectedId,p=>({...p,imaging:p.imaging.map(img=>img.id===editingImaging.id?{...img,date:formatDateLabel(editingImaging.date),type:editingImaging.type,conclusion:editingImaging.conclusion}:img)}));
+    setEditingImaging(null);
+  };
+
+  const handleEditConsult=()=>{
+    if(!editingConsult)return;
+    updatePatient(selectedId,p=>({...p,consults:p.consults.map(c=>c.id===editingConsult.id?{...c,date:formatDateLabel(editingConsult.date),specialty:editingConsult.specialty,note:editingConsult.note}:c)}));
+    setEditingConsult(null);
+  };
+
+  const handleEditAbx=()=>{
+    if(!editingAbx)return;
+    updatePatient(selectedId,p=>({...p,antibiotics:p.antibiotics.map(a=>a.id===editingAbx.id?{...a,name:editingAbx.name,startDate:editingAbx.startDate,targetDays:parseInt(editingAbx.targetDays)||7}:a)}));
+    setEditingAbx(null);
+  };
+
+  const handleEditMed=()=>{
+    if(!editingMed)return;
+    updatePatient(selectedId,p=>({...p,medications:p.medications.map(m=>m.id===editingMed.id?{...m,name:editingMed.name,dose:editingMed.dose,freq:editingMed.freq,route:editingMed.route,startDate:editingMed.startDate}:m)}));
+    setEditingMed(null);
+  };
+
+  const deleteImaging=(imgId)=>{
+    updatePatient(selectedId,p=>({...p,imaging:p.imaging.filter(img=>img.id!==imgId)}));
+  };
+
+  const deleteConsult=(cId)=>{
+    updatePatient(selectedId,p=>({...p,consults:p.consults.filter(c=>c.id!==cId)}));
   };
 
   const handleImport=async()=>{
@@ -595,12 +644,13 @@ export default function RoundingView(){
         isolation:ISOLATION_OPTIONS.includes(parsed.isolation)?parsed.isolation:"none",
         pmh:Array.isArray(parsed.pmh)?parsed.pmh.join(", "):"",
         allergies:Array.isArray(parsed.allergies)?parsed.allergies.join(", "):"",
+        hpi:parsed.hpi||"",
       };
       const extras={
         labs:Array.isArray(parsed.labs)?parsed.labs:[],
         assessments:(Array.isArray(parsed.assessments)?parsed.assessments:[]).map(a=>({...a,id:Date.now()+Math.random(),status:"active",linkedLabs:[]})),
-        imaging:Array.isArray(parsed.imaging)?parsed.imaging:[],
-        consults:Array.isArray(parsed.consults)?parsed.consults:[],
+        imaging:(Array.isArray(parsed.imaging)?parsed.imaging:[]).map(img=>({...img,id:Date.now()+Math.random()})),
+        consults:(Array.isArray(parsed.consults)?parsed.consults:[]).map(c=>({...c,id:Date.now()+Math.random()})),
         medications:(Array.isArray(parsed.medications)?parsed.medications:[]).map(m=>({...m,id:Date.now()+Math.random()})),
         antibiotics:(Array.isArray(parsed.antibiotics)?parsed.antibiotics:[]).map(a=>({...a,id:Date.now()+Math.random(),targetDays:parseInt(a.targetDays)||7})),
       };
@@ -631,6 +681,7 @@ export default function RoundingView(){
       specialty:newPatient.specialty,consultant:newPatient.consultant,code:newPatient.code,isolation:newPatient.isolation,
       pmh:newPatient.pmh.split(",").map(s=>s.trim()).filter(Boolean),
       allergies:newPatient.allergies.split(",").map(s=>s.trim()).filter(Boolean),
+      hpi:newPatient.hpi||"",
       labs:extractedExtras?.labs||[],
       cultures:[],
       assessments:extractedExtras?.assessments||[],
@@ -656,6 +707,7 @@ export default function RoundingView(){
       specialty:editPatient.specialty,consultant:editPatient.consultant,code:editPatient.code,isolation:editPatient.isolation,
       pmh:editPatient.pmh.split(",").map(s=>s.trim()).filter(Boolean),
       allergies:editPatient.allergies.split(",").map(s=>s.trim()).filter(Boolean),
+      hpi:editPatient.hpi||"",
     }));
     setShowEditPatient(false);setEditPatient(null);
   };
@@ -666,6 +718,7 @@ export default function RoundingView(){
       admitDate:patient.admitDate,dx:patient.dx,specialty:patient.specialty||"",consultant:patient.consultant||"",
       code:patient.code,isolation:patient.isolation||"none",
       pmh:(patient.pmh||[]).join(", "),allergies:(patient.allergies||[]).join(", "),
+      hpi:patient.hpi||"",
     });
     setShowEditPatient(true);
   };
@@ -943,6 +996,12 @@ export default function RoundingView(){
                 {patient.isolation&&patient.isolation!=="none"&&<div><span style={{fontWeight:600,color:C.textMuted}}>Isolation:</span> <span style={{color:C.danger,fontWeight:600}}>🔒 {patient.isolation}</span></div>}
                 <div><span style={{fontWeight:600,color:C.textMuted}}>PMH:</span> {patient.pmh.join(", ")}</div>
                 <div><span style={{fontWeight:600,color:C.textMuted}}>Allergies:</span>{" "}{patient.allergies.map(a=><span key={a} style={S.badge(C.dangerLight,C.danger)}>{a}</span>)}</div>
+                {patient.hpi&&(
+                  <div style={{marginTop:8,paddingTop:8,borderTop:`1px solid ${C.border}`}}>
+                    <div style={{fontWeight:600,color:C.textMuted,marginBottom:4}}>HPI:</div>
+                    <div style={{fontSize:13,lineHeight:1.7,color:C.text}}>{patient.hpi}</div>
+                  </div>
+                )}
               </div>
             </div>
             {patient.labs.length>0&&(
@@ -1110,6 +1169,7 @@ export default function RoundingView(){
                     )}
                   </div>
                   <div style={{display:"flex",gap:4,marginLeft:8}}>
+                    <button style={S.btn("ghost")} onClick={()=>setEditingAssessment({id:a.id,problem:a.problem,plan:a.plan})} title="Edit">{Icons.edit}</button>
                     <button style={S.btn("ghost")} onClick={()=>toggleAssessmentStatus(a.id)} title="Toggle status">{Icons.check}</button>
                     <button style={{...S.btn("ghost"),color:C.danger}} onClick={()=>deleteAssessment(a.id)} title="Delete">{Icons.trash}</button>
                   </div>
@@ -1134,7 +1194,10 @@ export default function RoundingView(){
                   <div style={{fontSize:12,color:C.textMuted}}>{m.dose} · {m.freq} · {m.route}</div>
                   <div style={{fontSize:11,color:C.textMuted,marginTop:2}}>Since {m.startDate}</div>
                 </div>
-                <button style={{...S.btn("ghost"),color:C.danger}} onClick={()=>deleteMed(m.id)}>{Icons.trash}</button>
+                <div style={{display:"flex",gap:4}}>
+                  <button style={S.btn("ghost")} onClick={()=>setEditingMed({id:m.id,name:m.name,dose:m.dose,freq:m.freq,route:m.route,startDate:m.startDate})} title="Edit">{Icons.edit}</button>
+                  <button style={{...S.btn("ghost"),color:C.danger}} onClick={()=>deleteMed(m.id)} title="Delete">{Icons.trash}</button>
+                </div>
               </div>
             ))}
           </>
@@ -1171,7 +1234,10 @@ export default function RoundingView(){
                         </div>
                       </div>
                     </div>
-                    <button style={{...S.btn("ghost"),color:C.danger,marginLeft:12}} onClick={()=>deleteAbx(abx.id)}>{Icons.trash}</button>
+                    <div style={{display:"flex",flexDirection:"column",gap:4,marginLeft:12}}>
+                      <button style={S.btn("ghost")} onClick={()=>setEditingAbx({id:abx.id,name:abx.name,startDate:abx.startDate,targetDays:String(abx.targetDays)})} title="Edit">{Icons.edit}</button>
+                      <button style={{...S.btn("ghost"),color:C.danger}} onClick={()=>deleteAbx(abx.id)} title="Delete">{Icons.trash}</button>
+                    </div>
                   </div>
                 </div>
               );
@@ -1187,10 +1253,18 @@ export default function RoundingView(){
               <button style={S.btn("secondary")} onClick={()=>setShowAddImaging(true)}>{Icons.plus} Add Imaging</button>
             </div>
             {patient.imaging.length===0&&<div style={{...S.section,color:C.textMuted,textAlign:"center"}}>No imaging logged yet</div>}
-            {[...patient.imaging].reverse().map((img,i)=>(
-              <div key={i} style={S.section}>
-                <div style={{fontWeight:600,fontSize:12,color:C.textMuted,marginBottom:4}}>[{img.date}] {img.type}</div>
-                <div style={{fontSize:13}}>{img.conclusion}</div>
+            {[...patient.imaging].reverse().map((img)=>(
+              <div key={img.id||img.date+img.type} style={S.section}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+                  <div style={{flex:1}}>
+                    <div style={{fontWeight:600,fontSize:12,color:C.textMuted,marginBottom:4}}>[{img.date}] {img.type}</div>
+                    <div style={{fontSize:13}}>{img.conclusion}</div>
+                  </div>
+                  <div style={{display:"flex",gap:4,marginLeft:10,flexShrink:0}}>
+                    <button style={S.btn("ghost")} onClick={()=>setEditingImaging({id:img.id,date:img.date,type:img.type,conclusion:img.conclusion})} title="Edit">{Icons.edit}</button>
+                    <button style={{...S.btn("ghost"),color:C.danger}} onClick={()=>deleteImaging(img.id)} title="Delete">{Icons.trash}</button>
+                  </div>
+                </div>
               </div>
             ))}
           </>
@@ -1204,11 +1278,19 @@ export default function RoundingView(){
               <button style={S.btn("secondary")} onClick={()=>setShowAddConsult(true)}>{Icons.plus} Add Consult</button>
             </div>
             {patient.consults.length===0&&<div style={{...S.section,color:C.textMuted,textAlign:"center"}}>No consults logged yet</div>}
-            {patient.consults.map((c,i)=>(
-              <div key={i} style={S.section}>
-                <div style={{fontWeight:700,fontSize:13,marginBottom:4}}>{c.specialty}</div>
-                <div style={{fontSize:12,color:C.textMuted,marginBottom:4}}>{c.date}</div>
-                <div style={{fontSize:13}}>{c.note}</div>
+            {patient.consults.map((c)=>(
+              <div key={c.id||c.date+c.specialty} style={S.section}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+                  <div style={{flex:1}}>
+                    <div style={{fontWeight:700,fontSize:13,marginBottom:4}}>{c.specialty}</div>
+                    <div style={{fontSize:12,color:C.textMuted,marginBottom:4}}>{c.date}</div>
+                    <div style={{fontSize:13}}>{c.note}</div>
+                  </div>
+                  <div style={{display:"flex",gap:4,marginLeft:10,flexShrink:0}}>
+                    <button style={S.btn("ghost")} onClick={()=>setEditingConsult({id:c.id,date:c.date,specialty:c.specialty,note:c.note})} title="Edit">{Icons.edit}</button>
+                    <button style={{...S.btn("ghost"),color:C.danger}} onClick={()=>deleteConsult(c.id)} title="Delete">{Icons.trash}</button>
+                  </div>
+                </div>
               </div>
             ))}
           </>
@@ -1372,6 +1454,104 @@ export default function RoundingView(){
           <button style={S.btn("primary")} onClick={handleAddMed} disabled={!newMed.name}>{Icons.plus} Add Medication</button>
         </div>
       </Modal>
+
+      {/* Edit Assessment Modal */}
+      <Modal show={!!editingAssessment} onClose={()=>setEditingAssessment(null)} title="Edit Problem">
+        {editingAssessment&&(
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            <input style={S.input} placeholder="Problem name" value={editingAssessment.problem} onChange={e=>setEditingAssessment({...editingAssessment,problem:e.target.value})}/>
+            <textarea style={S.textarea} placeholder="Plan / treatment details" value={editingAssessment.plan} onChange={e=>setEditingAssessment({...editingAssessment,plan:e.target.value})}/>
+            <button style={S.btn("primary")} onClick={handleEditAssessment} disabled={!editingAssessment.problem}>{Icons.check} Save Changes</button>
+          </div>
+        )}
+      </Modal>
+
+      {/* Edit Imaging Modal */}
+      <Modal show={!!editingImaging} onClose={()=>setEditingImaging(null)} title="Edit Imaging">
+        {editingImaging&&(
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            <div>
+              <label style={{fontSize:11,fontWeight:600,color:C.textMuted,display:"block",marginBottom:4}}>DATE</label>
+              <input style={S.input} type="date" value={editingImaging.date?.includes("-")&&editingImaging.date.length===10?editingImaging.date:TODAY} onChange={e=>setEditingImaging({...editingImaging,date:e.target.value})}/>
+            </div>
+            <select style={S.input} value={editingImaging.type} onChange={e=>setEditingImaging({...editingImaging,type:e.target.value})}>
+              <option value="">Select Type</option>
+              {["CXR","CT Chest","CT Abdomen","CT Head","MRI Brain","MRI Spine","US Abdomen","US Doppler","Echo","Other"].map(t=><option key={t}>{t}</option>)}
+            </select>
+            <textarea style={S.textarea} placeholder="Conclusion / key findings" value={editingImaging.conclusion} onChange={e=>setEditingImaging({...editingImaging,conclusion:e.target.value})}/>
+            <button style={S.btn("primary")} onClick={handleEditImaging} disabled={!editingImaging.type}>{Icons.check} Save Changes</button>
+          </div>
+        )}
+      </Modal>
+
+      {/* Edit Consult Modal */}
+      <Modal show={!!editingConsult} onClose={()=>setEditingConsult(null)} title="Edit Consultation">
+        {editingConsult&&(
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            <div>
+              <label style={{fontSize:11,fontWeight:600,color:C.textMuted,display:"block",marginBottom:4}}>DATE</label>
+              <input style={S.input} type="date" value={editingConsult.date?.includes("-")&&editingConsult.date.length===10?editingConsult.date:TODAY} onChange={e=>setEditingConsult({...editingConsult,date:e.target.value})}/>
+            </div>
+            <input style={S.input} placeholder="Specialty (e.g. Cardiology)" value={editingConsult.specialty} onChange={e=>setEditingConsult({...editingConsult,specialty:e.target.value})}/>
+            <textarea style={S.textarea} placeholder="Consultant recommendations / notes" value={editingConsult.note} onChange={e=>setEditingConsult({...editingConsult,note:e.target.value})}/>
+            <button style={S.btn("primary")} onClick={handleEditConsult} disabled={!editingConsult.specialty}>{Icons.check} Save Changes</button>
+          </div>
+        )}
+      </Modal>
+
+      {/* Edit Antibiotic Modal */}
+      <Modal show={!!editingAbx} onClose={()=>setEditingAbx(null)} title="Edit Antibiotic">
+        {editingAbx&&(
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            <input style={S.input} placeholder="e.g. Vancomycin 1g IV q12h" value={editingAbx.name} onChange={e=>setEditingAbx({...editingAbx,name:e.target.value})}/>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+              <div>
+                <label style={{fontSize:11,fontWeight:600,color:C.textMuted,display:"block",marginBottom:4}}>START DATE</label>
+                <input style={S.input} type="date" value={editingAbx.startDate} onChange={e=>setEditingAbx({...editingAbx,startDate:e.target.value})}/>
+              </div>
+              <div>
+                <label style={{fontSize:11,fontWeight:600,color:C.textMuted,display:"block",marginBottom:4}}>TARGET DAYS</label>
+                <input style={S.input} type="number" min="1" value={editingAbx.targetDays} onChange={e=>setEditingAbx({...editingAbx,targetDays:e.target.value})}/>
+              </div>
+            </div>
+            <button style={S.btn("primary")} onClick={handleEditAbx} disabled={!editingAbx.name||!editingAbx.targetDays}>{Icons.check} Save Changes</button>
+          </div>
+        )}
+      </Modal>
+
+      {/* Edit Medication Modal */}
+      <Modal show={!!editingMed} onClose={()=>setEditingMed(null)} title="Edit Medication">
+        {editingMed&&(
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            <input style={S.input} placeholder="Medication name" value={editingMed.name} onChange={e=>setEditingMed({...editingMed,name:e.target.value})}/>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+              <div>
+                <label style={{fontSize:11,fontWeight:600,color:C.textMuted,display:"block",marginBottom:4}}>DOSE</label>
+                <input style={S.input} placeholder="e.g. 500mg" value={editingMed.dose} onChange={e=>setEditingMed({...editingMed,dose:e.target.value})}/>
+              </div>
+              <div>
+                <label style={{fontSize:11,fontWeight:600,color:C.textMuted,display:"block",marginBottom:4}}>ROUTE</label>
+                <select style={S.input} value={editingMed.route} onChange={e=>setEditingMed({...editingMed,route:e.target.value})}>
+                  {ROUTE_OPTIONS.map(r=><option key={r}>{r}</option>)}
+                </select>
+              </div>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+              <div>
+                <label style={{fontSize:11,fontWeight:600,color:C.textMuted,display:"block",marginBottom:4}}>FREQUENCY</label>
+                <select style={S.input} value={editingMed.freq} onChange={e=>setEditingMed({...editingMed,freq:e.target.value})}>
+                  {FREQ_OPTIONS.map(f=><option key={f}>{f}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={{fontSize:11,fontWeight:600,color:C.textMuted,display:"block",marginBottom:4}}>START DATE</label>
+                <input style={S.input} type="date" value={editingMed.startDate} onChange={e=>setEditingMed({...editingMed,startDate:e.target.value})}/>
+              </div>
+            </div>
+            <button style={S.btn("primary")} onClick={handleEditMed} disabled={!editingMed.name}>{Icons.check} Save Changes</button>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -1445,6 +1625,10 @@ function PatientForm({values,onChange}){
       <div>
         <label style={{fontSize:11,fontWeight:600,color:"#6B7280",display:"block",marginBottom:4}}>ALLERGIES (comma separated)</label>
         <input style={{width:"100%",padding:"10px 12px",borderRadius:10,border:"1px solid #E2E5EA",fontSize:13,fontFamily:"inherit",outline:"none",boxSizing:"border-box"}} placeholder="Penicillin, Sulfa..." value={values.allergies} onChange={e=>set("allergies",e.target.value)}/>
+      </div>
+      <div>
+        <label style={{fontSize:11,fontWeight:600,color:"#6B7280",display:"block",marginBottom:4}}>HISTORY OF PRESENT ILLNESS (HPI)</label>
+        <textarea style={{width:"100%",padding:"10px 12px",borderRadius:10,border:"1px solid #E2E5EA",fontSize:13,fontFamily:"inherit",outline:"none",resize:"vertical",minHeight:80,boxSizing:"border-box"}} placeholder="Brief narrative of the presenting illness..." value={values.hpi||""} onChange={e=>set("hpi",e.target.value)}/>
       </div>
     </div>
   );
