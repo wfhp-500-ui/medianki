@@ -4,6 +4,7 @@ import LandingPage from "./LandingPage";
 import RoundingView from "./RoundingView";
 import AdminView from "./AdminView";
 import ClinicalToolsView from "./ClinicalToolsView";
+import ErrorBoundary from "./ErrorBoundary";
 
 const SYSTEM_PROMPT = `You are an expert medical education AI for Internal Medicine residents preparing for clinical practice and board exams (USMLE Step 3, ABIM). Your job is to read clinical notes and extract the UNDERLYING TEACHABLE CONCEPTS — then turn those concepts into high-yield flashcards. You are NOT summarizing the patient. You are teaching medicine. The clinical note is only a TRIGGER to identify which concept needs a card. The card itself must be about the CONCEPT, not the patient. ABSOLUTE RULES: 1. NEVER put patient-specific lab values, vitals, or numbers in any card. Only canonical thresholds allowed. 2. NEVER name or describe the patient. 3. Cloze format: {{c1::answer}}, {{c2::answer}}, {{c3::answer}} — max 3 per card. 4. Content priority: Pathophysiology > Next Best Step > Diagnostic Criteria > Differential Distinguishers > Pharmacology. 5. Every card: text (cloze sentence), extra (3-5 attending-level sentences), tags (1-3 strings). 6. Generate 6-12 cards. Output ONLY a raw JSON array. No markdown. Valid tags: Cardiology, Nephrology, Neurology, Pulmonology, GI, Endocrinology, InfectiousDisease, Hematology, Rheumatology, Oncology, CriticalCare, ICU, Pharmacology, Pathophysiology, ACS, CHF, CKD, Sepsis, Arrhythmia, Electrolytes, HemOnc, Procedures, EBM`;
 const DEEPER_PROMPT = t => `You are an expert medical education AI for Internal Medicine residents. A resident is studying: "${t}". Generate exactly 3 NEW deeper flashcards on this concept. Focus on sub-mechanisms, nuances, exceptions, mimics, or pharmacology. Rules: Cloze format {{c1::answer}} max 3/card, NO patient numbers, every card has text/extra/tags. Output ONLY a raw JSON array of 3 cards. No markdown.`;
@@ -919,12 +920,14 @@ export default function MediAnki() {
           </button>
         ))}
       </nav>
-      {tab==="cards"&&<FlashcardView/>}
-      {tab==="note"&&<ClinicalNoteView/>}
-      {tab==="protocols"&&<ProtocolsView/>}
-      {tab==="tools"&&<ClinicalToolsView/>}
-      {tab==="rounding"&&<RoundingView/>}
-      {tab==="admin"&&<AdminView/>}
+      <ErrorBoundary>
+        {tab==="cards"&&<FlashcardView/>}
+        {tab==="note"&&<ClinicalNoteView/>}
+        {tab==="protocols"&&<ProtocolsView/>}
+        {tab==="tools"&&<ClinicalToolsView/>}
+        {tab==="rounding"&&<RoundingView/>}
+        {tab==="admin"&&<AdminView/>}
+      </ErrorBoundary>
     </div>
   );
 }

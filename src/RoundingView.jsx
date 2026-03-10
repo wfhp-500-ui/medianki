@@ -296,10 +296,38 @@ function LabTable({labs,patient}){
   );
 }
 
+function sanitizePatient(p){
+  if(!p)return p;
+  const toArr=(v)=>Array.isArray(v)?v:[];
+  const toStrArr=(v)=>Array.isArray(v)?v:(typeof v==="string"?v.split(",").map(s=>s.trim()).filter(Boolean):[]);
+  return{
+    ...p,
+    labs:toArr(p.labs),
+    cultures:toArr(p.cultures),
+    assessments:toArr(p.assessments).map(a=>({...a,linkedLabs:Array.isArray(a.linkedLabs)?a.linkedLabs:[]})),
+    imaging:toArr(p.imaging),
+    consults:toArr(p.consults),
+    antibiotics:toArr(p.antibiotics),
+    medications:toArr(p.medications),
+    tasks:toArr(p.tasks),
+    pmh:toStrArr(p.pmh),
+    allergies:toStrArr(p.allergies),
+  };
+}
+
 function generateNote(patient,options){
   const{showTrends,showLatestLabs,showImaging,showConsults,showCultures}=options;
-  const latest=patient.labs[patient.labs.length-1];
-  const dayNum=patient.labs.length;
+  const labs=Array.isArray(patient.labs)?patient.labs:[];
+  const latest=labs[labs.length-1];
+  const dayNum=labs.length;
+  const pmh=Array.isArray(patient.pmh)?patient.pmh:(typeof patient.pmh==="string"?patient.pmh.split(",").map(s=>s.trim()).filter(Boolean):[]);
+  const allergies=Array.isArray(patient.allergies)?patient.allergies:(typeof patient.allergies==="string"?patient.allergies.split(",").map(s=>s.trim()).filter(Boolean):[]);
+  const cultures=Array.isArray(patient.cultures)?patient.cultures:[];
+  const assessments=Array.isArray(patient.assessments)?patient.assessments:[];
+  const imaging=Array.isArray(patient.imaging)?patient.imaging:[];
+  const consults=Array.isArray(patient.consults)?patient.consults:[];
+  const medications=Array.isArray(patient.medications)?patient.medications:[];
+  const antibiotics=Array.isArray(patient.antibiotics)?patient.antibiotics:[];
   let note="";
   const sp=patient.specialty||"Internal Medicine";
   const con=patient.consultant?`with ${patient.consultant}`:"";
@@ -312,17 +340,17 @@ function generateNote(patient,options){
   if(patient.code&&patient.code!=="Full Code")note+=`  Code: ${patient.code}\n`;
   if(patient.isolation&&patient.isolation!=="none")note+=`  Isolation: ${patient.isolation}\n`;
   note+=`══════════════════════════════════\n\n`;
-  note+=`PMH: ${patient.pmh.join(", ")}\n`;
-  note+=`Allergies: ${patient.allergies.join(", ")}\n`;
+  note+=`PMH: ${pmh.join(", ")}\n`;
+  note+=`Allergies: ${allergies.join(", ")}\n`;
   note+=`Code Status: ${patient.code}\n\n`;
   if(patient.hpi){note+=`── HPI ──\n  ${patient.hpi}\n\n`;}
-  const allLinkedLabs=patient.assessments.flatMap(a=>a.linkedLabs||[]);
+  const allLinkedLabs=assessments.flatMap(a=>a.linkedLabs||[]);
   if(showLatestLabs&&latest){
     const unlinkedKeys=Object.keys(latest).filter(k=>k!=="date"&&!allLinkedLabs.includes(k));
     if(unlinkedKeys.length>0){
       note+=`── LABS (Day ${dayNum}) ──\n`;
       unlinkedKeys.forEach(k=>{
-        const v=latest[k];const prev2=patient.labs.length>1?patient.labs[patient.labs.length-2][k]:null;
+        const v=latest[k];const prev2=labs.length>1?labs[labs.length-2][k]:null;
         const arrow=prev2!=null?(v>prev2?" ↑":v<prev2?" ↓":" →"):"";
         note+=`  ${k.toUpperCase()}: ${v}${arrow}\n`;
       });
@@ -331,25 +359,25 @@ function generateNote(patient,options){
       note+="\n";
     }
   }
-  if(showTrends&&patient.labs.length>1){
-    note+=`── LAB TRENDS (${patient.labs.length} days) ──\n`;
-    const keys=[...new Set(patient.labs.flatMap(l=>Object.keys(l).filter(k=>k!=="date")))];
-    keys.forEach(k=>{const vals=patient.labs.map(l=>l[k]).filter(v=>v!=null);if(vals.length>1)note+=`  ${k.toUpperCase()}: ${vals.join(" → ")}\n`;});
+  if(showTrends&&labs.length>1){
+    note+=`── LAB TRENDS (${labs.length} days) ──\n`;
+    const keys=[...new Set(labs.flatMap(l=>Object.keys(l).filter(k=>k!=="date")))];
+    keys.forEach(k=>{const vals=labs.map(l=>l[k]).filter(v=>v!=null);if(vals.length>1)note+=`  ${k.toUpperCase()}: ${vals.join(" → ")}\n`;});
     note+="\n";
   }
-  if(showCultures&&patient.cultures.length>0){
+  if(showCultures&&cultures.length>0){
     note+=`── CULTURES ──\n`;
-    patient.cultures.forEach(c=>{note+=`  [${c.date}] ${c.type}: ${c.result}\n`;});
+    cultures.forEach(c=>{note+=`  [${c.date}] ${c.type}: ${c.result}\n`;});
     note+="\n";
   }
-  if((patient.medications||[]).length>0){
+  if(medications.length>0){
     note+=`── MEDICATIONS ──\n`;
-    patient.medications.forEach(m=>{note+=`  ${m.name} ${m.dose} ${m.freq} ${m.route} (since ${m.startDate})\n`;});
+    medications.forEach(m=>{note+=`  ${m.name} ${m.dose} ${m.freq} ${m.route} (since ${m.startDate})\n`;});
     note+="\n";
   }
-  if((patient.antibiotics||[]).length>0){
+  if(antibiotics.length>0){
     note+=`── ANTIBIOTICS ──\n`;
-    patient.antibiotics.forEach(abx=>{
+    antibiotics.forEach(abx=>{
       const day=daysElapsed(abx.startDate);
       const egfr=calcEGFR(latest?.cr,patient.age,patient.gender);
       note+=`  ${abx.name} — Day ${day} of ${abx.targetDays}`;
@@ -358,16 +386,16 @@ function generateNote(patient,options){
     });
     note+="\n";
   }
-  if(patient.assessments.length>0){
+  if(assessments.length>0){
     note+=`── ASSESSMENT & PLAN ──\n`;
-    patient.assessments.forEach((a,i)=>{
+    assessments.forEach((a,i)=>{
       const icon=a.status==="active"?"●":a.status==="pending"?"◐":"○";
       note+=`\n  ${i+1}. ${a.problem} [${icon} ${a.status}]\n     ${a.plan}\n`;
       if(latest&&a.linkedLabs&&a.linkedLabs.length>0){
         note+=`     Labs: `;
         const labParts=a.linkedLabs.map(k=>{
           const v=latest[k];if(v==null)return null;
-          const pv=patient.labs.length>1?patient.labs[patient.labs.length-2][k]:null;
+          const pv=labs.length>1?labs[labs.length-2][k]:null;
           const arrow=pv!=null?(v>pv?"↑":v<pv?"↓":"→"):"";
           return`${k.toUpperCase()} ${v}${arrow}`;
         }).filter(Boolean);
@@ -376,14 +404,14 @@ function generateNote(patient,options){
     });
     note+="\n";
   }
-  if(showImaging&&patient.imaging.length>0){
+  if(showImaging&&imaging.length>0){
     note+=`── IMAGING ──\n`;
-    patient.imaging.forEach(img=>{note+=`  [${img.date}] ${img.type}: ${img.conclusion}\n`;});
+    imaging.forEach(img=>{note+=`  [${img.date}] ${img.type}: ${img.conclusion}\n`;});
     note+="\n";
   }
-  if(showConsults&&patient.consults.length>0){
+  if(showConsults&&consults.length>0){
     note+=`── CONSULTATIONS ──\n`;
-    patient.consults.forEach(c=>{note+=`  [${c.date}] ${c.specialty}: ${c.note}\n`;});
+    consults.forEach(c=>{note+=`  [${c.date}] ${c.specialty}: ${c.note}\n`;});
     note+="\n";
   }
   note+=`══════════════════════════════════\n`;
@@ -516,7 +544,7 @@ export default function RoundingView(){
   useEffect(()=>{
     fetch("/api/patients",{credentials:"include"})
       .then(r=>{if(r.status===401){setIsAuthenticated(false);setPatients(SAMPLE_PATIENTS);setIsLoading(false);return null;}return r.json();})
-      .then(data=>{if(data){setPatients(data);setIsLoading(false);}})
+      .then(data=>{if(data){setPatients(data.map(sanitizePatient));setIsLoading(false);}})
       .catch(()=>{setPatients(SAMPLE_PATIENTS);setIsLoading(false);});
   },[]);
 
@@ -692,9 +720,9 @@ export default function RoundingView(){
       tasks:[],discharged:false,
     };
     if(isAuthenticated){
-      try{const r=await fetch("/api/patients",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientData:np})});const saved=await r.json();setPatients(prev=>[...prev,saved]);}
-      catch{setPatients(prev=>[...prev,np]);}
-    }else{setPatients(prev=>[...prev,np]);}
+      try{const r=await fetch("/api/patients",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientData:np})});const saved=await r.json();setPatients(prev=>[...prev,sanitizePatient(saved)]);}
+      catch{setPatients(prev=>[...prev,sanitizePatient(np)]);}
+    }else{setPatients(prev=>[...prev,sanitizePatient(np)]);}
     setNewPatient(BLANK_PATIENT_FORM);setExtractedExtras(null);setExtractedFieldCount(0);setShowAddPatient(false);
   };
 
@@ -938,8 +966,9 @@ export default function RoundingView(){
   }
 
   /* ── Patient Detail View ── */
-  const patientLabKeys=patient.labs.length>0?[...new Set(patient.labs.flatMap(l=>Object.keys(l).filter(k=>k!=="date")))]:[];
-  const latestLab=patient.labs.length>0?patient.labs[patient.labs.length-1]:null;
+  const safeLabs=Array.isArray(patient.labs)?patient.labs:[];
+  const patientLabKeys=safeLabs.length>0?[...new Set(safeLabs.flatMap(l=>Object.keys(l).filter(k=>k!=="date")))]:[];
+  const latestLab=safeLabs.length>0?safeLabs[safeLabs.length-1]:null;
   const currentEgfr=latestLab?.cr?calcEGFR(latestLab.cr,patient.age,patient.gender):null;
 
   const tabs=[
@@ -967,7 +996,7 @@ export default function RoundingView(){
               </button>
             </div>
             <div style={S.headerSub}>
-              {patient.age}{patient.gender}{patient.mrn?` · ${patient.mrn}`:""} · Rm {patient.room} · Day {patient.labs.length}
+              {patient.age}{patient.gender}{patient.mrn?` · ${patient.mrn}`:""} · Rm {patient.room} · Day {safeLabs.length}
               {patient.isolation&&patient.isolation!=="none"&&<span style={{marginLeft:6,background:"rgba(255,255,255,0.15)",padding:"1px 6px",borderRadius:4}}>🔒 {patient.isolation}</span>}
             </div>
           </div>
@@ -994,8 +1023,8 @@ export default function RoundingView(){
                 {patient.consultant&&<div><span style={{fontWeight:600,color:C.textMuted}}>Consultant:</span> {patient.consultant}</div>}
                 <div><span style={{fontWeight:600,color:C.textMuted}}>Code:</span> {patient.code}</div>
                 {patient.isolation&&patient.isolation!=="none"&&<div><span style={{fontWeight:600,color:C.textMuted}}>Isolation:</span> <span style={{color:C.danger,fontWeight:600}}>🔒 {patient.isolation}</span></div>}
-                <div><span style={{fontWeight:600,color:C.textMuted}}>PMH:</span> {patient.pmh.join(", ")}</div>
-                <div><span style={{fontWeight:600,color:C.textMuted}}>Allergies:</span>{" "}{patient.allergies.map(a=><span key={a} style={S.badge(C.dangerLight,C.danger)}>{a}</span>)}</div>
+                <div><span style={{fontWeight:600,color:C.textMuted}}>PMH:</span> {(Array.isArray(patient.pmh)?patient.pmh:[]).join(", ")}</div>
+                <div><span style={{fontWeight:600,color:C.textMuted}}>Allergies:</span>{" "}{(Array.isArray(patient.allergies)?patient.allergies:[]).map(a=><span key={a} style={S.badge(C.dangerLight,C.danger)}>{a}</span>)}</div>
                 {patient.hpi&&(
                   <div style={{marginTop:8,paddingTop:8,borderTop:`1px solid ${C.border}`}}>
                     <div style={{fontWeight:600,color:C.textMuted,marginBottom:4}}>HPI:</div>
@@ -1004,10 +1033,10 @@ export default function RoundingView(){
                 )}
               </div>
             </div>
-            {patient.labs.length>0&&(
+            {safeLabs.length>0&&(
               <div style={S.section}>
                 <div style={S.sectionTitle}>{Icons.lab} Latest Labs</div>
-                <LabTable labs={patient.labs} patient={patient}/>
+                <LabTable labs={safeLabs} patient={patient}/>
               </div>
             )}
             {(patient.antibiotics||[]).length>0&&(
@@ -1018,7 +1047,7 @@ export default function RoundingView(){
                     Latest eGFR: {currentEgfr} mL/min/1.73m²
                   </div>
                 )}
-                {patient.antibiotics.map(abx=>{
+                {(patient.antibiotics||[]).map(abx=>{
                   const day=daysElapsed(abx.startDate);const pct=Math.min(100,(day/abx.targetDays)*100);const barColor=pct<50?C.success:pct<85?C.warning:C.danger;
                   return(<div key={abx.id} style={{marginBottom:12}}>
                     <div style={{display:"flex",justifyContent:"space-between",fontSize:13,fontWeight:600,marginBottom:4}}><span>{abx.name}</span><span style={{color:barColor}}>Day {day} of {abx.targetDays}</span></div>
@@ -1028,39 +1057,39 @@ export default function RoundingView(){
               </div>
             )}
             <div style={S.section}>
-              <div style={S.sectionTitle}>{Icons.edit} Active Problems ({patient.assessments.filter(a=>a.status==="active").length})</div>
-              {patient.assessments.filter(a=>a.status==="active").map(a=>(
+              <div style={S.sectionTitle}>{Icons.edit} Active Problems ({(patient.assessments||[]).filter(a=>a.status==="active").length})</div>
+              {(patient.assessments||[]).filter(a=>a.status==="active").map(a=>(
                 <div key={a.id} style={{padding:"8px 0",borderBottom:`1px solid ${C.border}`}}>
                   <div style={{fontWeight:700,fontSize:13}}>{a.problem}</div>
                   <div style={{fontSize:12,color:C.textMuted,marginTop:2}}>{a.plan}</div>
                 </div>
               ))}
-              {patient.assessments.filter(a=>a.status==="active").length===0&&<div style={{color:C.textMuted,fontSize:13}}>No active problems</div>}
+              {(patient.assessments||[]).filter(a=>a.status==="active").length===0&&<div style={{color:C.textMuted,fontSize:13}}>No active problems</div>}
             </div>
-            {patient.imaging.length>0&&(
+            {(patient.imaging||[]).length>0&&(
               <div style={S.section}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
                   <div style={S.sectionTitle}>{Icons.image} Recent Imaging</div>
                   <button style={{...S.btn("ghost"),fontSize:12}} onClick={()=>setActiveTab("imaging")}>See all →</button>
                 </div>
-                {[...patient.imaging].reverse().slice(0,2).map((img,i)=>(
+                {[...(patient.imaging||[])].reverse().slice(0,2).map((img,i)=>(
                   <div key={i} style={{padding:"8px 0",borderBottom:i<1?`1px solid ${C.border}`:"none"}}>
                     <div style={{fontWeight:600,fontSize:12,color:C.textMuted}}>[{img.date}] {img.type}</div>
-                    <div style={{fontSize:12,marginTop:2}}>{img.conclusion.length>80?img.conclusion.slice(0,80)+"…":img.conclusion}</div>
+                    <div style={{fontSize:12,marginTop:2}}>{(img.conclusion||"").length>80?(img.conclusion||"").slice(0,80)+"…":(img.conclusion||"")}</div>
                   </div>
                 ))}
               </div>
             )}
-            {patient.consults.length>0&&(
+            {(patient.consults||[]).length>0&&(
               <div style={S.section}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
                   <div style={S.sectionTitle}>{Icons.users} Consultations</div>
                   <button style={{...S.btn("ghost"),fontSize:12}} onClick={()=>setActiveTab("consults")}>See all →</button>
                 </div>
-                {patient.consults.map((c,i)=>(
-                  <div key={i} style={{padding:"8px 0",borderBottom:i<patient.consults.length-1?`1px solid ${C.border}`:"none"}}>
+                {(patient.consults||[]).map((c,i)=>(
+                  <div key={i} style={{padding:"8px 0",borderBottom:i<(patient.consults||[]).length-1?`1px solid ${C.border}`:"none"}}>
                     <div style={{fontWeight:700,fontSize:13}}>{c.specialty} <span style={{fontWeight:400,color:C.textMuted,fontSize:12}}>[{c.date}]</span></div>
-                    <div style={{fontSize:12,color:C.textMuted,marginTop:2}}>{c.note.length>60?c.note.slice(0,60)+"…":c.note}</div>
+                    <div style={{fontSize:12,color:C.textMuted,marginTop:2}}>{(c.note||"").length>60?(c.note||"").slice(0,60)+"…":(c.note||"")}</div>
                   </div>
                 ))}
               </div>
@@ -1106,17 +1135,17 @@ export default function RoundingView(){
                 <div style={S.sectionTitle}>{Icons.lab} Lab Trends</div>
                 <button style={S.btn("secondary")} onClick={()=>setShowAddLab(true)}>{Icons.plus} Add Labs</button>
               </div>
-              {Object.keys(LAB_GROUPS_CHART).map(group=><LabTrendsChart key={group} labs={patient.labs} group={group}/>)}
+              {Object.keys(LAB_GROUPS_CHART).map(group=><LabTrendsChart key={group} labs={safeLabs} group={group}/>)}
             </div>
             <div style={S.section}>
               <div style={S.sectionTitle}>Latest Values</div>
-              <LabTable labs={patient.labs} patient={patient}/>
+              <LabTable labs={safeLabs} patient={patient}/>
             </div>
-            {patient.cultures.length>0&&(
+            {(patient.cultures||[]).length>0&&(
               <div style={S.section}>
                 <div style={S.sectionTitle}>Cultures</div>
-                {patient.cultures.map((c,i)=>(
-                  <div key={i} style={{padding:"8px 0",borderBottom:i<patient.cultures.length-1?`1px solid ${C.border}`:"none"}}>
+                {(patient.cultures||[]).map((c,i)=>(
+                  <div key={i} style={{padding:"8px 0",borderBottom:i<(patient.cultures||[]).length-1?`1px solid ${C.border}`:"none"}}>
                     <div style={{fontWeight:600,fontSize:12}}>[{c.date}] {c.type}</div>
                     <div style={{fontSize:12,color:C.textMuted}}>{c.result}</div>
                   </div>
@@ -1130,10 +1159,10 @@ export default function RoundingView(){
         {activeTab==="plan"&&(
           <>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
-              <div style={{fontSize:13,fontWeight:700,color:C.textMuted}}>{patient.assessments.length} PROBLEM{patient.assessments.length!==1?"S":""}</div>
+              <div style={{fontSize:13,fontWeight:700,color:C.textMuted}}>{(patient.assessments||[]).length} PROBLEM{(patient.assessments||[]).length!==1?"S":""}</div>
               <button style={S.btn("secondary")} onClick={()=>setShowAddAssessment(true)}>{Icons.plus} Add Problem</button>
             </div>
-            {patient.assessments.map(a=>(
+            {(patient.assessments||[]).map(a=>(
               <div key={a.id} style={{...S.section,borderLeft:`4px solid ${a.status==="active"?C.success:a.status==="pending"?C.warning:C.textMuted}`}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
                   <div style={{flex:1}}>
@@ -1158,10 +1187,10 @@ export default function RoundingView(){
                         ))}
                       </div>
                     )}
-                    {linkLabsForAssess!==a.id&&(a.linkedLabs||[]).length>0&&patient.labs.length>0&&(
+                    {linkLabsForAssess!==a.id&&(a.linkedLabs||[]).length>0&&safeLabs.length>0&&(
                       <div style={{marginTop:8,display:"flex",flexWrap:"wrap",gap:6}}>
-                        {a.linkedLabs.map(k=>{
-                          const v=patient.labs[patient.labs.length-1][k];const prev=patient.labs.length>1?patient.labs[patient.labs.length-2][k]:null;
+                        {(a.linkedLabs||[]).map(k=>{
+                          const v=safeLabs[safeLabs.length-1][k];const prev=safeLabs.length>1?safeLabs[safeLabs.length-2][k]:null;
                           const arrow=prev!=null?(v>prev?"↑":v<prev?"↓":"→"):"";
                           return v!=null?<span key={k} style={{...S.badge(C.purpleLight,C.purple),fontSize:12}}>{k.toUpperCase()} {v}{arrow}</span>:null;
                         })}
@@ -1252,8 +1281,8 @@ export default function RoundingView(){
               <div style={{fontSize:13,fontWeight:700,color:C.textMuted}}>IMAGING</div>
               <button style={S.btn("secondary")} onClick={()=>setShowAddImaging(true)}>{Icons.plus} Add Imaging</button>
             </div>
-            {patient.imaging.length===0&&<div style={{...S.section,color:C.textMuted,textAlign:"center"}}>No imaging logged yet</div>}
-            {[...patient.imaging].reverse().map((img)=>(
+            {(patient.imaging||[]).length===0&&<div style={{...S.section,color:C.textMuted,textAlign:"center"}}>No imaging logged yet</div>}
+            {[...(patient.imaging||[])].reverse().map((img)=>(
               <div key={img.id||img.date+img.type} style={S.section}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
                   <div style={{flex:1}}>
@@ -1277,8 +1306,8 @@ export default function RoundingView(){
               <div style={{fontSize:13,fontWeight:700,color:C.textMuted}}>CONSULTATIONS</div>
               <button style={S.btn("secondary")} onClick={()=>setShowAddConsult(true)}>{Icons.plus} Add Consult</button>
             </div>
-            {patient.consults.length===0&&<div style={{...S.section,color:C.textMuted,textAlign:"center"}}>No consults logged yet</div>}
-            {patient.consults.map((c)=>(
+            {(patient.consults||[]).length===0&&<div style={{...S.section,color:C.textMuted,textAlign:"center"}}>No consults logged yet</div>}
+            {(patient.consults||[]).map((c)=>(
               <div key={c.id||c.date+c.specialty} style={S.section}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
                   <div style={{flex:1}}>
