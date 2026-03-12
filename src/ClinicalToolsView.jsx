@@ -2,7 +2,7 @@ import { useState } from "react";
 
 const API_KEY = import.meta.env.VITE_ANTHROPIC_KEY;
 
-async function callClaude(userMsg, systemPrompt) {
+async function callClaude(userMsg, systemPrompt, maxTokens = 2048) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -13,7 +13,7 @@ async function callClaude(userMsg, systemPrompt) {
     },
     body: JSON.stringify({
       model: "claude-sonnet-4-20250514",
-      max_tokens: 2048,
+      max_tokens: maxTokens,
       system: systemPrompt,
       messages: [{ role: "user", content: userMsg }],
     }),
@@ -23,17 +23,28 @@ async function callClaude(userMsg, systemPrompt) {
   return data.content?.[0]?.text || "";
 }
 
-const DDX_PROMPT = `You are an expert Internal Medicine clinician. Given the patient presentation, generate a ranked differential diagnosis.
+const DDX_PROMPT = `You are an expert Internal Medicine clinician. Given the patient presentation, generate a ranked differential diagnosis with teaching content for each entry.
 
-Return ONLY a valid JSON array (no markdown, no explanation) with 6-8 entries, each:
+Return ONLY a valid JSON array (no markdown, no explanation) with 6-8 entries, each containing ALL of the following fields:
 {
   "rank": 1,
   "diagnosis": "Name",
   "probability": "High/Moderate/Low",
   "supporting": "Key features supporting this diagnosis",
   "against": "Key features arguing against or distinguishing from others",
-  "nextStep": "Single best next diagnostic test or action"
-}`;
+  "nextStep": "Single best next diagnostic test or action",
+  "pathophysiology": "2-3 sentences explaining the disease mechanism at a resident level — anchor in cellular/physiological concepts",
+  "classicPresentation": "The textbook presentation including classic symptoms, signs, demographics, and buzzwords",
+  "clinicalPearl": "One high-yield, clinically actionable teaching point that changes management or helps distinguish from mimics — not just trivia",
+  "complications": "1-2 serious acute complications to monitor for in this patient, with brief context on why they occur"
+}
+
+Rules for teaching fields:
+- pathophysiology: resident level, not layman. Explain the mechanism, not just the name.
+- classicPresentation: include classic buzzwords (e.g., "worst headache of life", "tearing chest pain radiating to back")
+- clinicalPearl: must be practical and directly useful at bedside. Prefer pearls that change workup or management.
+- complications: focus on acute and life-threatening. Keep to 2 sentences max.
+- All teaching fields: 2-4 sentences max each. Concise but substantive.`;
 
 const DRUG_PROMPT = `You are a clinical pharmacist and Internal Medicine specialist. Analyze the given drug list for interactions.
 
@@ -115,12 +126,15 @@ function DdxTab() {
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
   const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState({});
+
+  const toggleExpand = (i) => setExpanded(prev => ({ ...prev, [i]: !prev[i] }));
 
   const run = async () => {
     if (!input.trim()) return;
-    setLoading(true); setError(""); setResults(null);
+    setLoading(true); setError(""); setResults(null); setExpanded({});
     try {
-      const raw = await callClaude(input, DDX_PROMPT);
+      const raw = await callClaude(input, DDX_PROMPT, 3500);
       const json = raw.replace(/```json|```/gi, "").trim();
       const parsed = JSON.parse(json);
       setResults(Array.isArray(parsed) ? parsed : parsed.differentials || []);
@@ -130,6 +144,8 @@ function DdxTab() {
       setLoading(false);
     }
   };
+
+  const hasTeaching = (dx) => dx.pathophysiology || dx.classicPresentation || dx.clinicalPearl || dx.complications;
 
   return (
     <div>
@@ -170,6 +186,70 @@ function DdxTab() {
                 <div><span className="text-green-400 font-medium">Supporting: </span><span className="text-gray-300">{dx.supporting}</span></div>
                 {dx.against && <div><span className="text-yellow-400 font-medium">Distinguishing: </span><span className="text-gray-300">{dx.against}</span></div>}
                 <div><span className="text-blue-400 font-medium">Next step: </span><span className="text-gray-300">{dx.nextStep}</span></div>
+              </div>
+
+              {hasTeaching(dx) && (
+                <button
+                  onClick={() => toggleExpand(i)}
+                  className="mt-3 flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 font-medium transition-colors"
+                >
+                  <span>{expanded[i] ? "▲ Hide" : "▼ Learn More"}</span>
+                </button>
+              )}
+
+              <div className={`overflow-hidden transition-all duration-300 ease-in-out ${expanded[i] ? "max-h-[700px] opacity-100 mt-3" : "max-h-0 opacity-0"}`}>
+                <div className="border-l-2 border-blue-600 pl-3 bg-gray-950 rounded-r-xl py-3 space-y-3">
+                  {dx.pathophysiology && (
+                    <div>
+                      <p className="text-xs font-bold text-blue-400 uppercase tracking-wide mb-1">Pathophysiology</p>
+                      <p className="text-sm text-gray-300 leading-relaxed">{dx.pathophysiology}</p>
+                    </div>
+                  )}
+                  {dx.classicPresentation && (
+                    <div>
+                      <p className="text-xs font-bold text-purple-400 uppercase tracking-wide mb-1">Classic Presentation</p>
+                      <p className="text-sm text-gray-300 leading-relaxed">{dx.classicPresentation}</p>
+                    </div>
+                  )}
+                  {dx.clinicalPearl && (
+                    <div className="bg-yellow-950/50 border border-yellow-800/50 rounded-lg px-3 py-2.5">
+                      <p className="text-xs font-bold text-yellow-400 uppercase tracking-wide mb-1">💡 Clinical Pearl</p>
+                      <p className="text-sm text-yellow-100 leading-relaxed">{dx.clinicalPearl}</p>
+                    </div>
+                  )}
+                  {dx.complications && (
+                    <div>
+                      <p className="text-xs font-bold text-red-400 uppercase tracking-wide mb-1">⚠️ Must-Know Complications</p>
+                      <p className="text-sm text-gray-300 leading-relaxed">{dx.complications}</p>
+                    </div>
+                  )}
+                  <div className="pt-2 border-t border-gray-800">
+                    <p className="text-xs text-gray-600 mb-2 uppercase tracking-wide font-semibold">References</p>
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={`https://www.uptodate.com/contents/search?search=${encodeURIComponent(dx.diagnosis)}`}
+                        target="_blank" rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-green-950 border border-green-800 text-green-300 rounded-lg text-xs font-medium hover:bg-green-900 transition-colors"
+                      >
+                        🟢 UpToDate
+                      </a>
+                      <a
+                        href={`https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(dx.diagnosis)}`}
+                        target="_blank" rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-950 border border-blue-800 text-blue-300 rounded-lg text-xs font-medium hover:bg-blue-900 transition-colors"
+                      >
+                        🔵 PubMed
+                      </a>
+                      <a
+                        href={`https://wikem.org/wiki/${dx.diagnosis.replace(/ /g, "_")}`}
+                        target="_blank" rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-950 border border-orange-800 text-orange-300 rounded-lg text-xs font-medium hover:bg-orange-900 transition-colors"
+                      >
+                        🟠 WikiEM
+                      </a>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           ))}
