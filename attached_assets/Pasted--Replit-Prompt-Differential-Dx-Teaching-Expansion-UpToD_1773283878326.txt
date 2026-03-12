@@ -1,0 +1,73 @@
+# Replit Prompt — Differential Dx Teaching Expansion + UpToDate Link
+
+Paste this into Replit AI:
+
+-----
+
+I want to upgrade my Differential Dx tool. Right now, each diagnosis card shows: rank, diagnosis name, probability badge (High/Moderate/Low), Supporting evidence, Distinguishing features, and Next step.
+
+## What I want to add:
+
+### 1. “Learn More” expand/collapse on each diagnosis card
+
+When the user taps a diagnosis card (or a “Learn More” button/chevron on the card), it should expand with a smooth animation to reveal a **teaching section** below the existing content. Tapping again collapses it. The teaching section should include:
+
+- **Pathophysiology** — 2-3 sentence explanation of the disease mechanism in simple language
+- **Classic Presentation** — The textbook presentation so the user can compare it to their actual patient
+- **Clinical Pearl** — One high-yield teaching point or commonly tested fact about this diagnosis
+- **Must-Know Complications** — 1-2 serious complications to watch for
+
+### 2. Update the AI prompt
+
+Update the system prompt that generates the differential so that for EACH diagnosis in the ranked list, the AI also returns these additional fields in the JSON:
+
+```json
+{
+  "diagnosis": "Acute Gastritis",
+  "probability": "High",
+  "supporting": "...",
+  "distinguishing": "...",
+  "next_step": "...",
+  "pathophysiology": "2-3 sentence mechanism explanation",
+  "classic_presentation": "Textbook presentation description",
+  "clinical_pearl": "One high-yield teaching point",
+  "complications": "1-2 serious complications to watch for"
+}
+```
+
+In the system prompt, instruct the AI:
+
+- Explain pathophysiology at a medical student / resident level
+- Keep each teaching field concise (2-4 sentences max)
+- Clinical pearls should be practical and clinically actionable, not just trivia
+- Complications should focus on what to monitor for in the acute setting
+
+### 3. Reference links row at the bottom of the expanded section
+
+After the teaching content, add a **References** row with icon buttons that open in a new tab:
+
+- **UpToDate** button → opens `https://www.uptodate.com/contents/search?search={diagnosis_name}` (URL-encode the diagnosis name)
+- **PubMed** button → opens `https://pubmed.ncbi.nlm.nih.gov/?term={diagnosis_name}`
+- **WikiEM** button → opens `https://wikem.org/wiki/{diagnosis_name}` (replace spaces with underscores)
+
+Each button should:
+
+- Open in a new browser tab (`target="_blank"`, `rel="noopener noreferrer"`)
+- Have a small recognizable icon or label (e.g., “UpToDate”, “PubMed”, “WikiEM”)
+- Be styled consistently with the existing dark theme of the app
+
+### 4. UI/UX requirements
+
+- Default state: cards are collapsed (only show the existing content — rank, name, badge, supporting, distinguishing, next step)
+- Expand/collapse animation should be smooth (use CSS transition or framer-motion)
+- Add a subtle chevron icon (▼/▲) or “Learn More” text button to indicate expandability
+- Teaching section should have a slightly different background shade or left border accent to visually separate it from the clinical reasoning section above
+- Mobile-first — everything must look good and be tappable on phone screens
+- Keep the existing card styling and dark theme consistent
+
+### 5. Do NOT:
+
+- Do NOT embed or scrape any content from UpToDate, PubMed, or WikiEM — only link to them
+- Do NOT break the existing differential generation flow — the teaching fields are additions, not replacements
+
+-----
