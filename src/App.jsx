@@ -641,7 +641,7 @@ export default function MediAnki() {
   const [tab,setTab]=useState("cards");
   const baseTabs=[
     {id:"cards",emoji:"🃏",label:"Flashcards"},
-    {id:"note",emoji:"💬",label:"Med Chat"},
+    {id:"note",emoji:"📝",label:"Notes"},
     {id:"protocols",emoji:"📋",label:"Protocols"},
     {id:"tools",emoji:"🔬",label:"Tools"},
     {id:"rounding",emoji:"🏥",label:"Rounding"},

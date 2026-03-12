@@ -3,7 +3,7 @@ import { useAuth } from "./hooks/use-auth";
 
 const FEATURES = [
   { icon: "🃏", title: "Flashcards", desc: "Claude extracts teachable concepts → Anki cloze cards" },
-  { icon: "💬", title: "Med Chat", desc: "AI medical assistant with live drug & evidence databases" },
+  { icon: "📝", title: "Clinical Notes", desc: "Type shorthand bedside findings → get a full formatted clinical note" },
   { icon: "📋", title: "Protocols", desc: "Disease protocols and order sets, always at hand" },
   { icon: "🔬", title: "Clinical Tools", desc: "DDx assistant, drug interaction checker, and renal dose calculator" },
   { icon: "🏥", title: "Rounding", desc: "Patient dashboard with AI-powered text import and ward tools" },
@@ -46,7 +46,7 @@ export default function LandingPage() {
             <span className="text-blue-400">built for residents.</span>
           </h1>
           <p className="text-gray-400 text-base leading-relaxed mb-8">
-            AI flashcards, medical chatbot with live drug databases, protocols, clinical decision tools, and a full rounding dashboard. Everything saved to your account.
+            AI flashcards, instant clinical note generation, protocols, clinical decision tools, and a full rounding dashboard. Everything saved to your account.
           </p>
 
           {!videoError && (

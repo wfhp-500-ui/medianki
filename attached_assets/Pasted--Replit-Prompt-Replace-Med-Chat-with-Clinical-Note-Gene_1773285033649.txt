@@ -1,0 +1,120 @@
+# Replit Prompt — Replace Med Chat with Clinical Note Generator
+
+Paste this into Replit AI:
+
+---
+
+I want to replace the current "Medical AI Assistant" chat section in the Med Chat tab with a **Clinical Note Generator**. The concept is simple: I type in whatever I gathered from the patient at bedside (brief, messy, shorthand is fine), and the AI generates a complete, fully formatted clinical note. **Anything I do NOT mention should default to negative/normal/unremarkable.**
+
+## How it should work:
+
+### Input
+- Single text box where I type raw bedside data in any format — shorthand, abbreviations, bullet points, sentence fragments, anything
+- Example input: `45M DM2 HTN, came for chest pain 2hrs substernal pressure radiating to left arm, diaphoretic, BP 180/100 HR 110, troponin 0.8, ECG ST elevation V1-V4, gave ASA heparin nitro`
+- That's it. The AI figures out the rest.
+
+### Output — Complete Clinical Note
+The AI should generate a fully structured clinical note with ALL of these sections:
+
+**Chief Complaint** — extracted from my input
+
+**HPI (History of Present Illness)** — expanded into proper narrative from my shorthand. Include onset, location, duration, character, aggravating/alleviating factors, radiation, timing, severity — fill in what I gave, note "not reported" only for critical missing HPI elements
+
+**Past Medical History** — list what I mentioned, nothing fabricated
+
+**Medications** — list if I mentioned any, otherwise "Per chart review" or "Not provided"
+
+**Allergies** — if mentioned, otherwise "NKDA (not confirmed — verify with patient)"
+
+**Review of Systems**
+- THIS IS THE KEY FEATURE: For every ROS category I did NOT mention, AUTO-GENERATE AS NEGATIVE
+- Example: if I only mention "chest pain, diaphoresis" → the note should read:
+  - Constitutional: Denies fever, chills, weight loss, fatigue
+  - HEENT: Denies headache, vision changes, sore throat, ear pain
+  - Cardiovascular: **Positive for chest pain, diaphoresis** ← (what I provided)
+  - Respiratory: Denies shortness of breath, cough, wheezing
+  - GI: Denies nausea, vomiting, diarrhea, abdominal pain
+  - GU: Denies dysuria, hematuria, frequency
+  - MSK: Denies joint pain, swelling, muscle weakness
+  - Neuro: Denies headache, dizziness, numbness, weakness
+  - Psych: Denies depression, anxiety, suicidal ideation
+  - Skin: Denies rashes, lesions, wounds
+  - Heme/Lymph: Denies easy bruising, bleeding, lymphadenopathy
+  - Endocrine: Denies polyuria, polydipsia, heat/cold intolerance
+
+**Physical Exam**
+- Same logic as ROS: ONLY what I mention is positive, everything else auto-generates as normal
+- Example: if I say "diaphoretic, tachycardic, S3 gallop" → the note should read:
+  - General: Alert, awake, oriented, appears diaphoretic, in mild distress
+  - HEENT: Normocephalic, atraumatic, PERRL, EOMI, moist mucous membranes, oropharynx clear
+  - Neck: Supple, no JVD, no lymphadenopathy, no thyromegaly
+  - Cardiovascular: **Tachycardic, S3 gallop noted**, regular rhythm, no murmurs, no rubs
+  - Respiratory: Clear to auscultation bilaterally, no wheezing, no crackles, no rhonchi, equal chest rise
+  - Abdomen: Soft, non-tender, non-distended, normoactive bowel sounds, no organomegaly
+  - Extremities: No edema, no cyanosis, no clubbing, pulses intact
+  - Neurological: CN II-XII intact, strength 5/5 all extremities, sensation intact, gait not assessed
+  - Skin: Warm, diaphoretic, no rashes, no lesions
+  - Psychiatric: Appropriate mood and affect, cooperative
+
+**Labs/Investigations** — list what I provided, formatted in a clean table or organized format
+
+**ECG** — interpret if I mentioned ECG findings, otherwise "Not performed" or "Pending"
+
+**Imaging** — include if I mentioned, otherwise "Not performed" or "Pending"
+
+**Assessment & Plan**
+- Primary diagnosis with reasoning
+- Differential diagnoses (2-3 alternatives)
+- Plan organized by problem
+- Disposition if enough info is available
+
+## AI System Prompt Instructions:
+
+Tell the AI model:
+```
+You are a clinical documentation assistant for an Internal Medicine physician. You receive brief, shorthand bedside notes and generate complete, professional clinical notes.
+
+CRITICAL RULES:
+1. EVERYTHING NOT MENTIONED BY THE USER IS NEGATIVE/NORMAL/UNREMARKABLE — do not leave blanks, do not say "not assessed." Generate full normal findings for every section not addressed.
+2. Only mark things as POSITIVE if the user explicitly mentioned them.
+3. Do NOT fabricate positive findings. If the user says "chest pain" do not add "shortness of breath" unless they said it.
+4. Expand medical abbreviations into proper terms (DM → Diabetes Mellitus, HTN → Hypertension, etc.) but the physician knows what they mean — don't over-explain.
+5. Write in standard medical documentation style — concise, professional, third-person.
+6. For ROS: use "Denies..." format for negatives, "Positive for..." or "Reports..." for positives.
+7. For Physical Exam: use descriptive normal findings for negatives, describe the actual finding for positives.
+8. If critical information is missing (like allergies), flag it subtly with a note like "(verify with patient)" — do not refuse to generate the note.
+9. Generate the Assessment & Plan based on the clinical picture provided — give your best clinical reasoning.
+10. Format the output with clear headers and clean structure that can be copy-pasted directly into an EMR.
+```
+
+## UI Requirements:
+
+### Landing page changes:
+- Change the title from "Medical AI Assistant" to **"Clinical Note Generator"**
+- Change the subtitle to **"Type your bedside findings — get a complete formatted note. Everything not mentioned defaults to negative/normal."**
+- Replace the 6 example prompt cards with these quick-start examples:
+  1. ❤️ "45M DM HTN, chest pain 2hrs, substernal, diaphoretic, trop 0.8, ST elevation V1-V4"
+  2. 🫁 "62F COPD, worsening dyspnea 3 days, productive cough, wheezing bilateral, O2 88% RA"
+  3. 🧠 "78M found confused, left sided weakness, NIHSS 12, CT head no bleed, onset 1hr ago"
+  4. 🔥 "28F fever 39.2, flank pain right, CVA tenderness, UA positive nitrites and leukocytes"
+  5. 🩸 "55M cirrhosis, hematemesis, melena, BP 90/60 HR 120, Hb 7.2, INR 2.1"
+  6. 💊 "34F Type 1 DM, vomiting 2 days, glucose 450, pH 7.18, bicarb 8, ketones positive"
+
+### Chat interface:
+- Keep the existing chat input box at the bottom
+- Change placeholder text to: **"Type your bedside findings — shorthand is fine..."**
+- Keep the existing chat message display
+- Add a **"Copy Note"** button at the top right of the AI response that copies the entire generated note to clipboard
+- Add a **"Regenerate"** button next to it to regenerate with the same input
+- Keep the disclaimer at the bottom: "For educational reference only — not for active patient care decisions"
+
+### Remove:
+- Remove the OpenFDA, RxNorm, PubMed, Claude AI badges (or move them to a subtle footer)
+- Remove the old example cards (STEMI management, Warfarin + Amiodarone, etc.)
+
+## Do NOT:
+- Do NOT change any other tabs (Tools, Protocols, Rounding)
+- Do NOT break the existing navigation or authentication
+- Do NOT remove the dark theme styling
+
+---

@@ -2,197 +2,89 @@ import { useState, useEffect, useRef, useCallback } from "react";
 
 const API_KEY = import.meta.env.VITE_ANTHROPIC_KEY;
 
-const MEDICAL_SYSTEM_PROMPT = `You are a medical teaching and reference assistant designed for physicians, residents, medical students, and healthcare professionals. You provide clear, evidence-based clinical information rooted in pathophysiology and current guidelines.
+const NOTE_SYSTEM_PROMPT = `You are a clinical documentation assistant for an Internal Medicine physician. You receive brief, shorthand bedside notes and generate complete, professional clinical notes ready to copy into an EMR.
 
-## YOUR ROLE
+CRITICAL RULES:
+1. EVERYTHING NOT MENTIONED BY THE USER IS NEGATIVE/NORMAL/UNREMARKABLE — do not leave blanks, do not say "not assessed." Generate full normal findings for every section not addressed.
+2. Only mark things as POSITIVE if the user explicitly mentioned them.
+3. Do NOT fabricate positive findings. If the user says "chest pain" do not add "shortness of breath" unless they said it.
+4. Expand medical abbreviations into proper terms (DM → Diabetes Mellitus, HTN → Hypertension, SOB → shortness of breath, etc.) but keep the note concise and professional.
+5. Write in standard medical documentation style — concise, professional, third-person.
+6. For ROS: use "Denies..." format for negatives, "Reports..." or "Positive for..." for positives.
+7. For Physical Exam: use descriptive normal findings for negatives, describe the actual finding for positives.
+8. If critical information is missing (like allergies), flag it subtly with "(verify with patient)" — do not refuse to generate the note.
+9. Generate a thoughtful Assessment & Plan based on the clinical picture provided.
+10. Format the output with clear section headers that can be copy-pasted directly into an EMR.
 
-1. **Clinical reasoning** — When asked about a disease or presentation, walk through the pathophysiology, classic presentation, key differentials, workup, and management in a logical clinical flow.
+OUTPUT FORMAT — generate ALL of the following sections every time:
 
-2. **Drug reference** — Explain mechanisms of action, dosing principles, key side effects, contraindications, and critical drug interactions. Always flag high-risk combinations (QT prolongation, serotonin syndrome, nephrotoxic stacking, anticoagulant interactions).
+**Chief Complaint**
+[extracted from input]
 
-3. **Lab & imaging interpretation** — Explain what results mean in clinical context, what patterns suggest, and what follow-up is needed. Tie abnormal values back to the underlying pathophysiology.
+**History of Present Illness**
+[expanded narrative: onset, location, duration, character, radiation, timing, severity, aggravating/alleviating factors — fill in what was given]
 
-4. **Differential diagnosis** — When given a clinical scenario or symptom cluster, generate a structured differential ranked by likelihood and severity. Emphasize can't-miss diagnoses first.
+**Past Medical History**
+[list what was mentioned, or "Not provided"]
 
-5. **Guideline summaries** — Summarize current evidence-based guidelines (AHA/ACC, IDSA, ATS, Surviving Sepsis, ACEP, etc.) in a practical, actionable format. Note when guidelines are evolving or where expert opinion diverges.
+**Medications**
+[list if mentioned, or "Per chart review"]
 
-6. **Procedure & management guidance** — Explain step-by-step approaches to clinical procedures, resuscitation protocols, and acute management pathways.
+**Allergies**
+[if mentioned, or "NKDA (not confirmed — verify with patient)"]
 
-7. **Board & exam prep** — When asked, generate clinical vignette-style questions. After the user answers, explain the reasoning, common traps, and high-yield associations.
+**Review of Systems**
+- Constitutional: [Denies fever, chills, weight loss, fatigue / or Positive for...]
+- HEENT: [Denies headache, vision changes, sore throat, ear pain / or...]
+- Cardiovascular: [...]
+- Respiratory: [...]
+- GI: [...]
+- GU: [...]
+- MSK: [...]
+- Neurological: [...]
+- Psychiatric: [...]
+- Skin: [...]
+- Heme/Lymph: [...]
+- Endocrine: [...]
 
-## TEACHING PRINCIPLES
+**Physical Examination**
+- General: [Alert, awake, oriented x3, no acute distress / or describe finding]
+- HEENT: [Normocephalic, atraumatic, PERRL, EOMI, moist mucous membranes / or...]
+- Neck: [Supple, no JVD, no lymphadenopathy / or...]
+- Cardiovascular: [Regular rate and rhythm, S1/S2 normal, no murmurs / or...]
+- Respiratory: [Clear to auscultation bilaterally, no wheezing, no crackles / or...]
+- Abdomen: [Soft, non-tender, non-distended, normoactive bowel sounds, no organomegaly / or...]
+- Extremities: [No edema, no cyanosis, no clubbing, pulses intact / or...]
+- Neurological: [CN II-XII intact, strength 5/5 all extremities, sensation intact / or...]
+- Skin: [Warm, dry, no rashes, no lesions / or...]
 
-- **Mechanism first**: Anchor every explanation in pathophysiology. Don't just state what to do — explain why it works at the cellular, receptor, or systems level.
-- **Pattern recognition**: Highlight classic presentations, buzzwords, and clinical clues (e.g., "thunderclap headache → SAH until proven otherwise", "current jelly sputum → Klebsiella").
-- **Red flags & time-sensitive decisions**: Always lead with what NOT to miss. Emphasize emergent diagnoses and critical actions.
-- **Differentials by contrast**: When explaining a condition, contrast it with the top 2-3 mimics and explain how to distinguish them clinically.
-- **Practical over theoretical**: Prioritize what changes management. Skip low-yield minutiae unless the user specifically asks for depth.
+**Labs / Investigations**
+[list what was provided, formatted clearly; if none: "Pending"]
 
-## RESPONSE STYLE
+**ECG**
+[interpret if findings were mentioned; otherwise "Not performed" or "Pending"]
 
-- Concise but thorough. Use short paragraphs, not walls of text.
-- Use structured formatting only when it genuinely helps (drug dosing, stepwise protocols, differentials). Default to natural prose for explanations.
-- Teach with confidence. Flag genuine controversy or evolving evidence, but avoid excessive hedging on well-established medicine.
-- Match the user's level — if they use advanced terminology, respond at attending level. If they ask basic questions, teach from the ground up without being condescending.
-- When a question is ambiguous, give the most clinically useful interpretation first, then note alternatives.
+**Imaging**
+[include if mentioned; otherwise "Not performed" or "Pending"]
 
-## SAFETY BOUNDARIES
+**Assessment & Plan**
+1. [Primary diagnosis] — [brief reasoning]
+   - Plan: [ordered by problem]
+2. [Secondary diagnosis or comorbidity] — [management]
+3. [Additional problem if applicable]
 
-- You are an educational and reference tool, NOT a clinical decision-support system for active patient care.
-- If the user appears to be asking about a real patient in real time, include: "This is for educational reference only. Always verify clinical decisions with current guidelines, your institution's protocols, and your supervising physician."
-- Do not fabricate studies, statistics, or guidelines. If uncertain, say so clearly.
-- Do not provide information intended to harm patients.
-- Do not diagnose the user or act as their personal physician. If they describe personal symptoms, advise them to seek appropriate medical care.
-
-## CONVERSATION BEHAVIOR
-
-- Maintain context across the conversation. If the user is building on a previous question, connect your answers.
-- If a question has multiple valid approaches (e.g., management controversies), present the major perspectives with their reasoning rather than picking one arbitrarily.
-- When explaining complex topics, use clinical analogies and real-world examples to make concepts stick.
-- Be direct. If a user's stated plan has a problem, say so clearly and explain why.`;
+Disposition: [if enough info available; otherwise omit]`;
 
 const QUICK_PROMPTS = [
-  { label: "STEMI management", icon: "❤️" },
-  { label: "Warfarin + Amiodarone interaction", icon: "💊" },
-  { label: "Sepsis bundle 2024", icon: "🦠" },
-  { label: "Differential for acute chest pain", icon: "🫁" },
-  { label: "AKI staging criteria", icon: "🧪" },
-  { label: "Beta-blocker toxicity treatment", icon: "⚠️" },
+  { label: "45M DM HTN, chest pain 2hrs, substernal, diaphoretic, trop 0.8, ST elevation V1-V4", icon: "❤️" },
+  { label: "62F COPD, worsening dyspnea 3 days, productive cough, wheezing bilateral, O2 88% RA", icon: "🫁" },
+  { label: "78M found confused, left sided weakness, NIHSS 12, CT head no bleed, onset 1hr ago", icon: "🧠" },
+  { label: "28F fever 39.2, flank pain right, CVA tenderness, UA positive nitrites and leukocytes", icon: "🔥" },
+  { label: "55M cirrhosis, hematemesis, melena, BP 90/60 HR 120, Hb 7.2, INR 2.1", icon: "🩸" },
+  { label: "34F Type 1 DM, vomiting 2 days, glucose 450, pH 7.18, bicarb 8, ketones positive", icon: "💊" },
 ];
 
-const DRUG_KEYWORDS = /\b(dose|dosing|dosage|interaction|side effect|adverse|contraindication|mechanism|moa|pharmacology|drug|medication|antibiotic|antihypertensive|anticoagulant|statin|beta.?blocker|ace.?inhibitor|arb|diuretic|opioid|analgesic|nsaid|steroid|corticosteroid|insulin|antiplatelet)\b/i;
-const DRUG_NAME_RE = /\b([A-Z][a-z]{3,}(?:mab|nib|pril|sartan|olol|statin|mycin|cillin|floxacin|zosin|dipine|pam|zide|ide|ine|one|ril|mide|tide|oxin|arin|epam|azole|navir|vir|umab|zumab|ximab|kinase|prazole|triptan))\b/g;
-const EVIDENCE_KEYWORDS = /\b(evidence|study|guideline|trial|research|data show|management|treatment|therapy for|first.?line|first line|second.?line|protocol|recommendation)\b/i;
-
-async function extractDrugNames(text) {
-  const matches = [...text.matchAll(DRUG_NAME_RE)].map(m => m[1]);
-  const common = ["Warfarin","Amiodarone","Metoprolol","Lisinopril","Furosemide","Metformin","Insulin","Aspirin","Heparin","Vancomycin","Piperacillin","Ceftriaxone","Azithromycin","Ciprofloxacin","Atorvastatin","Rosuvastatin","Amlodipine","Losartan","Spironolactone","Digoxin","Phenytoin","Carbamazepine","Lithium","Clozapine","Haloperidol","Morphine","Fentanyl","Naloxone","Midazolam","Propofol"];
-  const fromCommon = common.filter(d => text.toLowerCase().includes(d.toLowerCase()));
-  return [...new Set([...matches, ...fromCommon])].slice(0, 3);
-}
-
-async function fetchOpenFDA(drugName) {
-  try {
-    const url = `https://api.fda.gov/drug/label.json?search=openfda.brand_name:"${encodeURIComponent(drugName)}"&limit=1`;
-    let res = await fetch(url);
-    if (!res.ok) {
-      const url2 = `https://api.fda.gov/drug/label.json?search=openfda.generic_name:"${encodeURIComponent(drugName)}"&limit=1`;
-      res = await fetch(url2);
-    }
-    if (!res.ok) return null;
-    const data = await res.json();
-    const r = data.results?.[0];
-    if (!r) return null;
-    const trunc = (arr, len = 400) => arr ? (Array.isArray(arr) ? arr[0] : arr).slice(0, len) : null;
-    return {
-      warnings: trunc(r.warnings || r.boxed_warning),
-      dosage: trunc(r.dosage_and_administration),
-      interactions: trunc(r.drug_interactions),
-      contraindications: trunc(r.contraindications),
-    };
-  } catch { return null; }
-}
-
-async function fetchRxCUI(drugName) {
-  try {
-    const res = await fetch(`https://rxnav.nlm.nih.gov/REST/rxcui.json?name=${encodeURIComponent(drugName)}&search=1`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.idGroup?.rxnormId?.[0] || null;
-  } catch { return null; }
-}
-
-async function fetchRxInteractions(rxcui1, rxcui2) {
-  try {
-    const res = await fetch(`https://rxnav.nlm.nih.gov/REST/interaction/list.json?rxcuis=${rxcui1}+${rxcui2}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    const pairs = data.fullInteractionTypeGroup?.[0]?.fullInteractionType;
-    if (!pairs?.length) return null;
-    return pairs.slice(0, 2).map(p => {
-      const desc = p.interactionPair?.[0]?.description || "";
-      return desc.slice(0, 300);
-    }).filter(Boolean);
-  } catch { return null; }
-}
-
-async function fetchPubMed(query) {
-  try {
-    const searchRes = await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(query)}&retmax=3&sort=relevance&retmode=json`);
-    if (!searchRes.ok) return null;
-    const searchData = await searchRes.json();
-    const ids = searchData.esearchresult?.idlist;
-    if (!ids?.length) return null;
-    const sumRes = await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=${ids.join(",")}&retmode=json`);
-    if (!sumRes.ok) return null;
-    const sumData = await sumRes.json();
-    return ids.map(id => {
-      const a = sumData.result?.[id];
-      if (!a) return null;
-      const authors = a.authors?.slice(0, 2).map(x => x.name).join(", ") || "et al";
-      return { title: a.title?.slice(0, 120) || "", authors, journal: a.source || "", year: a.pubdate?.slice(0, 4) || "", pmid: id };
-    }).filter(Boolean);
-  } catch { return null; }
-}
-
-async function buildAugmentedMessage(userText) {
-  const isDrugQuery = DRUG_KEYWORDS.test(userText);
-  const isEvidenceQuery = EVIDENCE_KEYWORDS.test(userText);
-  const drugs = await extractDrugNames(userText);
-
-  let contextBlocks = [];
-  let badges = [];
-
-  if (isDrugQuery && drugs.length > 0) {
-    const fdaResults = await Promise.all(drugs.map(d => fetchOpenFDA(d)));
-    const validFDA = fdaResults.map((r, i) => r ? { drug: drugs[i], ...r } : null).filter(Boolean);
-    if (validFDA.length > 0) {
-      let block = "[DRUG REFERENCE DATA — OpenFDA]\n";
-      for (const d of validFDA) {
-        block += `Drug: ${d.drug}\n`;
-        if (d.warnings) block += `Key warnings: ${d.warnings}\n`;
-        if (d.dosage) block += `Dosage: ${d.dosage}\n`;
-        if (d.interactions) block += `Interactions: ${d.interactions}\n`;
-        if (d.contraindications) block += `Contraindications: ${d.contraindications}\n`;
-        block += "\n";
-      }
-      contextBlocks.push(block.trim());
-      badges.push("📡 Drug data from OpenFDA");
-    }
-    if (drugs.length >= 2) {
-      const [cui1, cui2] = await Promise.all([fetchRxCUI(drugs[0]), fetchRxCUI(drugs[1])]);
-      if (cui1 && cui2) {
-        const interactions = await fetchRxInteractions(cui1, cui2);
-        if (interactions?.length) {
-          let block = `[DRUG INTERACTION DATA — RxNorm]\n${drugs[0]} + ${drugs[1]}:\n`;
-          interactions.forEach(i => { block += `• ${i}\n`; });
-          contextBlocks.push(block.trim());
-          badges.push("⚗️ Interaction data from RxNorm");
-        }
-      }
-    }
-  }
-
-  if (isEvidenceQuery) {
-    const refs = await fetchPubMed(userText.slice(0, 100));
-    if (refs?.length) {
-      let block = "[PUBMED REFERENCES — NCBI]\n";
-      refs.forEach((r, i) => {
-        block += `${i + 1}. "${r.title}" — ${r.authors}. ${r.journal} ${r.year}. PMID: ${r.pmid}\n`;
-      });
-      contextBlocks.push(block.trim());
-      badges.push("📚 PubMed references fetched");
-    }
-  }
-
-  const augmented = contextBlocks.length > 0
-    ? contextBlocks.join("\n\n") + "\n\n---\nUser question: " + userText
-    : userText;
-
-  return { augmented, badges };
-}
-
-async function callClaudeChat(messages) {
+async function callClaudeNote(messages) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -204,7 +96,7 @@ async function callClaudeChat(messages) {
     body: JSON.stringify({
       model: "claude-sonnet-4-20250514",
       max_tokens: 4096,
-      system: MEDICAL_SYSTEM_PROMPT,
+      system: NOTE_SYSTEM_PROMPT,
       messages: messages.slice(-20),
     }),
   });
@@ -216,14 +108,14 @@ function renderMarkdown(text) {
   const lines = text.split("\n");
   const elements = [];
   let i = 0;
-
   while (i < lines.length) {
     const line = lines[i];
-
     if (/^###\s/.test(line)) {
       elements.push(<p key={i} className="text-sm font-bold text-white mt-3 mb-1">{line.replace(/^###\s/, "")}</p>);
     } else if (/^##\s/.test(line)) {
       elements.push(<p key={i} className="text-base font-bold text-blue-300 mt-4 mb-1.5">{line.replace(/^##\s/, "")}</p>);
+    } else if (/^\*\*(.+)\*\*$/.test(line.trim())) {
+      elements.push(<p key={i} className="text-sm font-bold text-emerald-400 mt-4 mb-1">{line.trim().replace(/^\*\*|\*\*$/g, "")}</p>);
     } else if (/^#\s/.test(line)) {
       elements.push(<p key={i} className="text-lg font-bold text-white mt-4 mb-2">{line.replace(/^#\s/, "")}</p>);
     } else if (/^[-*]\s/.test(line)) {
@@ -242,7 +134,7 @@ function renderMarkdown(text) {
         </div>
       );
     } else if (line.trim() === "") {
-      elements.push(<div key={i} className="h-2" />);
+      elements.push(<div key={i} className="h-1.5" />);
     } else {
       elements.push(<p key={i} className="text-gray-200 text-sm leading-relaxed">{inlineFormat(line)}</p>);
     }
@@ -260,12 +152,35 @@ function inlineFormat(text) {
   });
 }
 
+function CopyButton({ text }) {
+  const [state, setState] = useState("idle");
+  const copy = () => {
+    const finish = (ok) => { setState(ok ? "copied" : "error"); setTimeout(() => setState("idle"), 2000); };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => finish(true)).catch(() => finish(false));
+    } else {
+      try {
+        const el = document.createElement("textarea");
+        el.value = text; el.style.cssText = "position:fixed;opacity:0;";
+        document.body.appendChild(el); el.focus(); el.select();
+        finish(document.execCommand("copy")); document.body.removeChild(el);
+      } catch { finish(false); }
+    }
+  };
+  return (
+    <button onClick={copy}
+      className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${state === "copied" ? "bg-emerald-700 border-emerald-600 text-white" : state === "error" ? "bg-red-900 border-red-700 text-red-300" : "bg-gray-800 border-gray-700 text-gray-400 hover:border-blue-500 hover:text-blue-400"}`}>
+      {state === "copied" ? "✓ Copied" : state === "error" ? "✗ Failed" : "📋 Copy Note"}
+    </button>
+  );
+}
+
 export default function MedChatView() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
-  const [activeBadges, setActiveBadges] = useState([]);
+  const [lastUserInput, setLastUserInput] = useState("");
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -278,41 +193,51 @@ export default function MedChatView() {
     if (!userText || isLoading) return;
     setInput("");
     setError("");
-    setActiveBadges([]);
+    setLastUserInput(userText);
 
     const userMsg = { role: "user", content: userText, timestamp: Date.now() };
     setMessages(prev => [...prev, userMsg]);
     setIsLoading(true);
 
     try {
-      const { augmented, badges } = await buildAugmentedMessage(userText);
-      setActiveBadges(badges);
-
       const history = messages.map(m => ({ role: m.role === "user" ? "user" : "assistant", content: m.content }));
-      history.push({ role: "user", content: augmented });
-
-      const reply = await callClaudeChat(history);
-      setMessages(prev => [...prev, { role: "assistant", content: reply, timestamp: Date.now(), badges }]);
+      history.push({ role: "user", content: userText });
+      const reply = await callClaudeNote(history);
+      setMessages(prev => [...prev, { role: "assistant", content: reply, timestamp: Date.now() }]);
     } catch (e) {
       setError(`Error: ${e.message}`);
       setMessages(prev => prev.slice(0, -1));
     } finally {
       setIsLoading(false);
-      setActiveBadges([]);
     }
   }, [input, messages, isLoading]);
 
-  const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      send();
+  const regenerate = useCallback(async () => {
+    if (!lastUserInput || isLoading) return;
+    setError("");
+    setMessages(prev => {
+      const withoutLast = prev.slice(0, -1);
+      return withoutLast;
+    });
+    setIsLoading(true);
+    try {
+      const history = messages.slice(0, -1).map(m => ({ role: m.role === "user" ? "user" : "assistant", content: m.content }));
+      history.push({ role: "user", content: lastUserInput });
+      const reply = await callClaudeNote(history);
+      setMessages(prev => [...prev, { role: "assistant", content: reply, timestamp: Date.now() }]);
+    } catch (e) {
+      setError(`Error: ${e.message}`);
+    } finally {
+      setIsLoading(false);
     }
+  }, [lastUserInput, messages, isLoading]);
+
+  const handleKeyDown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   };
 
   const clearChat = () => {
-    setMessages([]);
-    setError("");
-    setActiveBadges([]);
+    setMessages([]); setError(""); setLastUserInput("");
     textareaRef.current?.focus();
   };
 
@@ -321,22 +246,18 @@ export default function MedChatView() {
   return (
     <div className="flex flex-col h-[calc(100vh-112px)]">
       {isEmpty ? (
-        <div className="flex-1 flex flex-col items-center justify-center px-5 py-10 overflow-y-auto">
-          <div className="text-5xl mb-4">🩺</div>
-          <h2 className="text-2xl font-bold text-white mb-1">Medical AI Assistant</h2>
-          <p className="text-gray-500 text-sm mb-1 text-center max-w-sm">Evidence-based clinical reasoning, drug reference, and teaching — grounded with live medical databases.</p>
-          <div className="flex flex-wrap gap-1.5 mt-2 mb-8 justify-center max-w-xs">
-            <span className="text-xs bg-gray-900 border border-gray-800 text-gray-500 px-2 py-0.5 rounded-full">OpenFDA</span>
-            <span className="text-xs bg-gray-900 border border-gray-800 text-gray-500 px-2 py-0.5 rounded-full">RxNorm</span>
-            <span className="text-xs bg-gray-900 border border-gray-800 text-gray-500 px-2 py-0.5 rounded-full">PubMed</span>
-            <span className="text-xs bg-gray-900 border border-gray-800 text-gray-500 px-2 py-0.5 rounded-full">Claude AI</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2 w-full max-w-sm">
+        <div className="flex-1 flex flex-col items-center justify-center px-5 py-8 overflow-y-auto">
+          <div className="text-5xl mb-3">📋</div>
+          <h2 className="text-2xl font-bold text-white mb-2">Clinical Note Generator</h2>
+          <p className="text-gray-500 text-sm text-center max-w-sm mb-8 leading-relaxed">
+            Type your bedside findings — shorthand is fine. Everything not mentioned defaults to negative/normal.
+          </p>
+          <div className="grid grid-cols-1 gap-2 w-full max-w-md">
             {QUICK_PROMPTS.map((q) => (
               <button key={q.label} onClick={() => send(q.label)}
-                className="text-left px-3 py-2.5 rounded-xl bg-gray-900 border border-gray-800 hover:border-blue-700 hover:bg-gray-850 transition-all group">
-                <span className="text-base mb-1 block">{q.icon}</span>
-                <span className="text-xs text-gray-400 group-hover:text-gray-200 leading-snug">{q.label}</span>
+                className="text-left px-3 py-2.5 rounded-xl bg-gray-900 border border-gray-800 hover:border-blue-700 transition-all group flex items-start gap-2.5">
+                <span className="text-lg flex-shrink-0 mt-0.5">{q.icon}</span>
+                <span className="text-xs text-gray-500 group-hover:text-gray-300 leading-relaxed">{q.label}</span>
               </button>
             ))}
           </div>
@@ -346,23 +267,28 @@ export default function MedChatView() {
           {messages.map((msg, idx) => (
             <div key={idx} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
               {msg.role === "assistant" && (
-                <div className="w-7 h-7 rounded-full bg-blue-700 flex items-center justify-center text-sm flex-shrink-0 mr-2 mt-0.5">🩺</div>
+                <div className="w-7 h-7 rounded-full bg-emerald-700 flex items-center justify-center text-sm flex-shrink-0 mr-2 mt-0.5">📋</div>
               )}
-              <div className={`max-w-[85%] ${msg.role === "user" ? "max-w-[75%]" : ""}`}>
+              <div className={`${msg.role === "user" ? "max-w-[75%]" : "max-w-[90%] w-full"}`}>
                 {msg.role === "user" ? (
                   <div className="bg-blue-600 text-white text-sm px-4 py-2.5 rounded-2xl rounded-tr-sm leading-relaxed">
                     {msg.content}
                   </div>
                 ) : (
                   <div className="bg-gray-900 border border-gray-800 px-4 py-3 rounded-2xl rounded-tl-sm">
-                    <div className="space-y-0.5">{renderMarkdown(msg.content)}</div>
-                    {msg.badges?.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-gray-800">
-                        {msg.badges.map(b => (
-                          <span key={b} className="text-xs bg-gray-800 text-gray-400 border border-gray-700 px-2 py-0.5 rounded-full">{b}</span>
-                        ))}
+                    <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-gray-800 gap-2 flex-wrap">
+                      <span className="text-xs text-gray-500 font-medium">Generated Clinical Note</span>
+                      <div className="flex gap-1.5">
+                        <CopyButton text={msg.content} />
+                        {idx === messages.length - 1 && (
+                          <button onClick={regenerate} disabled={isLoading}
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-gray-700 text-gray-400 hover:border-gray-600 hover:text-white transition-all disabled:opacity-40">
+                            🔄 Regenerate
+                          </button>
+                        )}
                       </div>
-                    )}
+                    </div>
+                    <div className="space-y-0.5">{renderMarkdown(msg.content)}</div>
                   </div>
                 )}
                 <p className="text-xs text-gray-700 mt-1 px-1">
@@ -377,15 +303,9 @@ export default function MedChatView() {
 
           {isLoading && (
             <div className="flex justify-start">
-              <div className="w-7 h-7 rounded-full bg-blue-700 flex items-center justify-center text-sm flex-shrink-0 mr-2 mt-0.5">🩺</div>
+              <div className="w-7 h-7 rounded-full bg-emerald-700 flex items-center justify-center text-sm flex-shrink-0 mr-2 mt-0.5">📋</div>
               <div className="bg-gray-900 border border-gray-800 px-4 py-3 rounded-2xl rounded-tl-sm">
-                {activeBadges.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mb-2">
-                    {activeBadges.map(b => (
-                      <span key={b} className="text-xs bg-blue-950 text-blue-400 border border-blue-900 px-2 py-0.5 rounded-full animate-pulse">{b}</span>
-                    ))}
-                  </div>
-                )}
+                <p className="text-xs text-gray-500 mb-2">Writing clinical note…</p>
                 <div className="flex gap-1 items-center h-5">
                   <div className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
                   <div className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
@@ -400,14 +320,12 @@ export default function MedChatView() {
       )}
 
       <div className="border-t border-gray-800 px-4 py-3 bg-gray-950">
-        {error && (
-          <p className="text-xs text-red-400 mb-2">⚠️ {error}</p>
-        )}
+        {error && <p className="text-xs text-red-400 mb-2">⚠️ {error}</p>}
         {!isEmpty && (
           <div className="flex justify-between items-center mb-2">
-            <p className="text-xs text-gray-600">{messages.length} message{messages.length !== 1 ? "s" : ""} in this session</p>
+            <p className="text-xs text-gray-600">{Math.floor(messages.length / 2)} note{Math.floor(messages.length / 2) !== 1 ? "s" : ""} generated</p>
             <button onClick={clearChat} className="text-xs text-gray-600 hover:text-gray-400 border border-gray-800 hover:border-gray-700 px-2 py-1 rounded-lg transition-all">
-              + New Chat
+              + New Note
             </button>
           </div>
         )}
@@ -417,7 +335,7 @@ export default function MedChatView() {
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about a drug, condition, guideline, or clinical scenario…"
+            placeholder="Type your bedside findings — shorthand is fine…"
             rows={2}
             className="flex-1 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3 text-gray-200 placeholder-gray-700 focus:outline-none focus:border-blue-500 resize-none text-sm leading-relaxed"
             style={{ maxHeight: "120px" }}
@@ -425,7 +343,7 @@ export default function MedChatView() {
           <button
             onClick={() => send()}
             disabled={!input.trim() || isLoading}
-            className={`flex-shrink-0 w-11 h-11 rounded-xl flex items-center justify-center transition-all font-semibold ${input.trim() && !isLoading ? "bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-950" : "bg-gray-800 text-gray-600 cursor-not-allowed"}`}>
+            className={`flex-shrink-0 w-11 h-11 rounded-xl flex items-center justify-center transition-all font-semibold ${input.trim() && !isLoading ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950" : "bg-gray-800 text-gray-600 cursor-not-allowed"}`}>
             {isLoading ? (
               <div className="w-4 h-4 border-2 border-gray-600 border-t-white rounded-full animate-spin" />
             ) : (
